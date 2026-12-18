@@ -1,4 +1,8 @@
-# Tessera
+<p align="center">
+  <img src="docs/logo/tessera-logo.svg" alt="Tessera logo" width="120">
+</p>
+
+<h1 align="center">Tessera</h1>
 
 How a one-sentence request becomes reviewed, tested, merged code. Onboarding guide.
 
