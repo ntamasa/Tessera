@@ -299,6 +299,7 @@
   <li><b>Repo:</b> <code>.gitignore</code> ignores <code>.claude/worktrees/</code>, and <code>.worktreeinclude</code> lists <code>.env</code>.</li>
   <li><b>Everything at once:</b> <code>/setup-factory</code> checks the machine and the project, installs what it can without asking (through the <b>installer</b> agent: Playwright + Chromium, <code>designmd</code>, the ui-ux-pro-max plugin; plus the repo files), runs <code>jira-setup</code> and <code>github-setup</code>, and lists the steps only you can do. <code>/setup-factory check</code> only reports.</li>
   <li><b>Existing UI, no design files:</b> <code>/design-baseline</code> documents it as it is.</li>
+  <li><b>Optional, agent panel:</b> <code>/setup-factory panel</code> installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. <code>/agent-panel</code> shows or hides it. Tessera works the same without it. Not tested on Windows.</li>
 </ul>
 <h3>Your role (the human)</h3>
 <ul>
@@ -314,7 +315,7 @@
 <table class="cmd">
   <tr><td style="width:44%"><code>claude --agent factory</code>, then "…"</td><td class="n">start a feature or bug, run it all</td></tr>
   <tr><td>factory session: <code>continue</code>, path, key or <code>status</code></td><td class="n">where things stand, continue one</td></tr>
-  <tr><td><code>/setup-factory [check]</code></td><td class="n">set up or check Tessera</td></tr>
+  <tr><td><code>/setup-factory [check | panel]</code></td><td class="n">set up or check Tessera, or its optional agent panel</td></tr>
   <tr><td><code>/intent "…"</code></td><td class="n">start step by step</td></tr>
   <tr><td><code>/intent-revise &lt;path&gt; "…"</code></td><td class="n">change an intent</td></tr>
   <tr><td><code>/to-design [intent]</code></td><td class="n">design the UI</td></tr>

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent panel doll picker</title>
+<style>
+:root{color-scheme:dark;--bg:#161616;--pane:#0c0c0c;--ink:#f1f1ef;--dim:#a3a39e;--line:#3a3a38;--c:#ff8a3d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 ui-monospace,"Cascadia Mono","JetBrains Mono",Consolas,monospace;overflow-x:clip}
+main{max-width:1160px;margin:auto;padding:28px max(16px,4vw) 56px}
+h1{font-size:32px;line-height:1.05;margin:0 0 24px}h2{font-size:17px;margin:28px 0 10px}
+p{margin:0}.dim{color:var(--dim);font-size:14px}
+svg{display:block;width:100%;height:auto;fill:currentColor}
+button,input{font:inherit;color:inherit}button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:6px;min-height:44px}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:32px}
+#stage{background:var(--pane);border-radius:10px;display:grid;place-content:center;justify-items:center;gap:20px;padding:32px 16px;text-align:center}
+#big{width:min(300px,60vw);color:var(--c)}#who{color:var(--c);font-weight:600}
+.top h2:first-child{margin-top:0}
+#sizes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}#sizes button{padding:0 14px;font-size:14px}
+#dolls{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+#dolls button{padding:14px 8px 8px;font-size:13px}#dolls svg{width:82px;max-width:100%;margin:0 auto 10px;color:var(--c)}
+[aria-pressed=true]{border-color:#fff!important;box-shadow:inset 0 0 0 1px #fff}
+#cols{display:flex;flex-wrap:wrap;gap:8px}#cols button{width:44px;background:var(--b)}
+#cols [aria-pressed=true]{box-shadow:inset 0 0 0 3px #161616}
+.own{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+#pick{width:60px;height:44px;padding:3px;background:none;border:1px solid var(--line);border-radius:6px}
+#name{width:220px}#hex{width:120px}#hex,#name{height:44px;padding:0 10px;background:var(--pane);border:1px solid var(--line);border-radius:6px}
+#panel{background:var(--pane);border-radius:10px;padding:10px}
+#panel button{display:grid;grid-template-columns:88px minmax(0,1fr) minmax(0,1fr);gap:16px;width:100%;text-align:start;align-items:center;border-color:transparent;padding:8px;font-size:14px;line-height:1.4}
+#panel button:hover{background:#1c1c1c}#panel b{display:block;overflow-wrap:anywhere}#panel span{display:block;color:var(--dim)}#panel i{font-style:normal;border-inline-start:1px solid var(--line);padding-inline-start:14px}
+.act{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.act button{padding:0 18px}#copy{background:#f1f1ef;color:#111}
+pre{background:var(--pane);border-radius:10px;padding:14px;overflow-x:auto;font-size:13px}
+@keyframes hop{50%{transform:translateY(-6%)}}#big svg,#dolls [aria-pressed=true] svg{animation:hop .7s steps(2,jump-none) infinite}@media(prefers-reduced-motion:reduce){svg{animation:none!important}}
+@media(max-width:640px){.top{grid-template-columns:minmax(0,1fr);gap:24px}#panel button{grid-template-columns:72px minmax(0,1fr)}#panel i{grid-column:2;border:0;padding:0}}
+</style></head><body><main>
+<h1>Agent panel doll picker</h1>
+<div class="top"><div id="stage"><div id="big"></div><p id="who"></p><p id="what" class="dim"></p></div>
+<div><h2>Doll</h2><div id="sizes"><button id="s-small" data-s="small">Small, 4 rows</button><button id="s-large" data-s="large">Large, 6 rows</button></div><div id="dolls"></div><h2>Color</h2><div id="cols"></div>
+<div class="own"><label for="pick">Custom color</label><input id="pick" type="color"><input id="hex" aria-label="Hex color code" maxlength="7" spellcheck="false"></div></div></div>
+<h2>Agents in the panel</h2><p class="dim" style="margin-bottom:10px">Pick an agent here, then its doll and color above. The figures are samples.</p>
+<div id="panel"></div>
+<form id="add" class="act"><label for="name">Your own agent type</label><input id="name" maxlength="60" placeholder="my-agent" spellcheck="false" autocomplete="off"><button>Add</button><button type="button" id="del" hidden></button></form>
+<div class="act"><button id="copy">Copy settings</button><button id="save">Download agent-panel.json</button><button id="reset">Reset to defaults</button><span id="msg" class="dim" role="status"></span></div>
+<h2>Settings file</h2><p class="dim" style="margin-bottom:10px">Save it as <code>~/.claude/agent-panel.json</code> (Windows: <code>%USERPROFILE%\.claude\agent-panel.json</code>), then close and reopen the panel with <code>/agent-panel</code>. Doll size is set in <code>/config</code>.</p><pre id="json" tabindex="0"></pre>
+</main><script>{
+// 16 x 12 pixels. Each op paints a rectangle [x,y,w,h,colour] over the body.
+const P={H:'#8a5a2b',h:'#5a3818',l:'#d9a55a',T:'#a8895a',t:'#6f5735',U:'#6a4bd8',u:'#4a32a0',y:'#ffd84a',o:'#ff8a1f',g:'#b9c0c9',D:'#4d5470',w:'#f6f4ee',c:'#9fe3ff',r:'#e23b3b',R:'#a32424',b:'#2f6fe0',G:'#58e07a',p:'#ff5fb0',K:'#16130f'};
+const D={
+cowboy:['Cowboy',[[4,1,2,1,'H'],[8,1,2,1,'H'],[4,2,6,1,'H'],[4,3,6,1,'h'],[1,4,12,1,'H'],[0,3,1,1,'H'],[13,3,1,1,'H'],[13,0,2,1,'l'],[12,1,1,1,'l'],[15,1,1,1,'l'],[13,2,2,1,'l'],[15,3,1,2,'l'],[14,5,1,2,'l'],[13,7,1,1,'l']]],
+coder:['Coder',[[3,2,8,1,'D'],[2,3,2,1,'D'],[10,3,2,1,'D'],[1,4,1,1,'D'],[12,4,1,1,'D'],[1,5,1,3,'r'],[12,5,1,3,'r'],[3,6,3,2,'w'],[8,6,3,2,'w'],[6,6,2,1,'K'],[4,6,1,2,'K'],[9,6,1,2,'K'],[13,5,3,3,'D'],[13,6,2,1,'G'],[14,7,2,1,'c'],[12,8,4,1,'g']]],
+writer:['Writer',[[4,2,6,1,'T'],[3,3,8,1,'T'],[2,4,11,1,'t'],[15,0,1,2,'w'],[14,1,1,3,'w'],[15,2,1,1,'c'],[13,3,1,2,'w'],[14,4,1,1,'c'],[13,5,1,2,'l'],[12,7,1,1,'K'],[0,8,3,4,'w'],[0,9,2,1,'g'],[0,11,2,1,'g']]],
+wizard:['Wizard',[[8,0,2,1,'U'],[6,1,3,1,'U'],[5,2,5,1,'U'],[4,3,6,1,'U'],[1,4,12,1,'u'],[7,2,1,1,'y'],[5,3,1,1,'y'],[4,8,6,1,'w'],[5,9,4,1,'w'],[6,10,2,1,'w'],[14,4,1,6,'H'],[14,1,1,3,'y'],[13,2,3,1,'y']]],
+detective:['Detective',[[5,1,4,1,'T'],[3,2,8,1,'T'],[2,3,10,1,'T'],[4,2,1,1,'t'],[8,2,1,1,'t'],[6,3,1,1,'t'],[10,3,1,1,'t'],[1,4,11,1,'t'],[13,3,2,1,'y'],[12,4,1,2,'y'],[15,4,1,2,'y'],[13,6,2,1,'y'],[13,4,2,2,'c'],[13,7,1,2,'h']]],
+knight:['Knight',[[6,0,4,1,'r'],[5,1,3,1,'r'],[3,2,8,1,'g'],[2,3,10,2,'g'],[2,5,1,4,'g'],[11,5,1,4,'g'],[6,5,2,3,'g'],[12,6,4,3,'b'],[13,9,2,1,'b'],[13,7,2,1,'y'],[12,5,4,1,'w']]],
+scientist:['Scientist',[[1,2,2,2,'w'],[11,2,2,2,'w'],[2,4,3,1,'w'],[9,4,3,1,'w'],[6,3,2,2,'w'],[2,6,10,1,'D'],[3,6,3,2,'c'],[8,6,3,2,'c'],[4,6,1,2,'K'],[9,6,1,2,'K'],[2,9,10,1,'w'],[14,4,1,2,'w'],[13,6,3,1,'w'],[13,7,3,2,'G'],[15,2,1,1,'G'],[14,0,1,1,'G']]],
+painter:['Painter',[[7,1,1,1,'R'],[4,2,7,1,'r'],[2,3,10,1,'r'],[3,4,8,1,'R'],[14,1,1,2,'p'],[14,3,1,1,'g'],[14,4,1,5,'H'],[0,8,3,3,'l'],[0,8,1,1,'b'],[2,9,1,1,'y'],[0,10,1,1,'G']]],
+builder:['Builder',[[5,1,4,1,'y'],[3,2,8,2,'y'],[6,0,2,4,'o'],[1,4,12,1,'y'],[3,8,2,2,'o'],[9,8,2,2,'o'],[13,2,1,2,'g'],[15,2,1,2,'g'],[13,4,3,1,'g'],[14,5,1,4,'g']]],
+pirate:['Pirate',[[4,1,6,1,'D'],[2,2,10,1,'D'],[1,3,12,1,'D'],[6,1,2,1,'w'],[5,2,1,1,'w'],[8,2,1,1,'w'],[1,4,12,1,'y'],[2,5,6,1,'K'],[8,6,3,2,'K'],[8,5,2,1,'K'],[14,1,1,6,'g'],[15,1,1,3,'g'],[13,7,3,1,'y'],[14,8,1,1,'H']]]};
+const C=[['Orange','#ff8a3d'],['Red','#ff5555'],['Pink','#ff7ac6'],['Purple','#b48cff'],['Indigo','#7c8cff'],['Blue','#4da3ff'],['Cyan','#3fd0e0'],['Teal','#2fc4a0'],['Green','#5fd068'],['Yellow','#f2d34b'],['Brown','#c08a5a'],['White','#e8e8e4']];
+const A=[['implementer','coder','#5fd068','Haiku','172.2k · $0.31','6m','Fixing tests'],['ticket-writer','writer','#e8e8e4','Opus','88.4k · $1.10','3m','Reading spec.md'],['spec-writer','wizard','#b48cff','Opus','96.0k · $1.42','8m','Writing spec.md'],['reviewer-code','detective','#ff5555','Opus','41.7k · $0.54','1m','Reviewing changes'],['reviewer-security','knight','#f2d34b','Opus','38.2k · $0.47','1m','Reviewing auth.ts'],['reviewer-tests','scientist','#5fd068','Opus','35.9k · $0.44','1m','Running tests'],['reviewer-ui-ux','painter','#7c8cff','Opus','52.3k · $0.71','2m','Checking screens'],['reviewer-spec','pirate','#c08a5a','Opus','44.1k · $0.58','2m','Reading spec.md'],['installer','builder','#ff8a3d','Haiku','12.6k · $0.02','1m','Installing packages'],['Explore','cowboy','#3fd0e0','Haiku','27.8k · $0.05','1m','Searching files'],['Plan','detective','#ff8a3d','Opus','61.5k · $0.83','4m','Planning changes']];
+const $=i=>document.getElementById(i),KEY='agent-panel-dolls',HEX=/^#[0-9a-f]{6}$/i;
+const base=()=>Object.fromEntries(A.map(a=>[a[0],{doll:a[1],color:a[2]}]));
+const BUILTIN=new Set(A.map(a=>a[0])),NAME=/^[A-Za-z0-9][\w:.@-]{0,59}$/;
+let map=base(),sel='implementer';
+const load=o=>{for(const [k,v] of Object.entries(o?.map??{})){if(!NAME.test(k))continue;map[k]??={doll:'coder',color:'#ff7ac6'};if(v&&HEX.test(v.color))map[k]={doll:D[v.doll]?v.doll:map[k].doll,color:v.color}}if(Object.hasOwn(map,o?.sel??''))sel=o.sel};
+try{load(JSON.parse(localStorage.getItem(KEY)))}catch{}
+const BODY=[[2,5,10,5,'B'],[1,7,1,1,'B'],[12,7,1,1,'B'],[2,9,10,1,'S'],[3,10,1,2,'B'],[5,10,1,2,'B'],[8,10,1,2,'B'],[10,10,1,2,'B'],[4,6,1,2,'K'],[9,6,1,2,'K']];
+const SMALL={
+  cowboy: [[2, 0, 2, 1, 'H'], [6, 0, 2, 1, 'H'], [2, 1, 6, 1, 'h'], [0, 2, 10, 1, 'H'], [10, 0, 1, 1, 'l'], [9, 1, 1, 1, 'l'], [11, 1, 1, 1, 'l'], [10, 2, 1, 1, 'l'], [11, 3, 1, 1, 'l'], [10, 4, 1, 1, 'l']],
+  coder: [[2, 1, 6, 1, 'D'], [1, 2, 1, 1, 'D'], [8, 2, 1, 1, 'D'], [0, 3, 1, 2, 'r'], [9, 3, 1, 2, 'r'], [2, 4, 3, 2, 'w'], [5, 4, 3, 2, 'w'], [3, 4, 1, 2, 'K'], [6, 4, 1, 2, 'K'], [10, 4, 2, 2, 'D'], [10, 4, 1, 1, 'G'], [9, 6, 3, 1, 'g']],
+  writer: [[2, 1, 6, 1, 'T'], [1, 2, 9, 1, 't'], [11, 0, 1, 2, 'w'], [10, 1, 1, 2, 'w'], [10, 3, 1, 1, 'c'], [10, 4, 1, 1, 'l'], [0, 5, 2, 3, 'w'], [0, 6, 1, 1, 'g']],
+  wizard: [[5, 0, 2, 1, 'U'], [3, 1, 4, 1, 'U'], [4, 1, 1, 1, 'y'], [0, 2, 10, 1, 'u'], [3, 6, 4, 1, 'w'], [4, 7, 2, 1, 'w'], [11, 2, 1, 5, 'H'], [11, 0, 1, 2, 'y'], [10, 1, 1, 1, 'y']],
+  detective: [[3, 0, 4, 1, 'T'], [2, 1, 6, 1, 'T'], [3, 1, 1, 1, 't'], [6, 1, 1, 1, 't'], [0, 2, 9, 1, 't'], [10, 2, 1, 1, 'y'], [9, 3, 1, 1, 'y'], [11, 3, 1, 1, 'y'], [10, 4, 1, 1, 'y'], [10, 3, 1, 1, 'c'], [10, 5, 1, 2, 'h']],
+  knight: [[4, 0, 3, 1, 'r'], [2, 1, 6, 1, 'g'], [1, 2, 8, 1, 'g'], [1, 3, 1, 3, 'g'], [8, 3, 1, 3, 'g'], [4, 3, 2, 3, 'g'], [9, 4, 3, 2, 'b'], [10, 6, 1, 1, 'b'], [10, 4, 1, 1, 'y']],
+  scientist: [[0, 1, 2, 2, 'w'], [8, 1, 2, 2, 'w'], [4, 1, 2, 2, 'w'], [2, 4, 3, 2, 'c'], [5, 4, 3, 2, 'c'], [3, 4, 1, 2, 'K'], [6, 4, 1, 2, 'K'], [1, 6, 8, 1, 'w'], [10, 3, 1, 2, 'w'], [10, 5, 1, 1, 'G'], [9, 6, 3, 1, 'G'], [11, 1, 1, 1, 'G']],
+  painter: [[5, 0, 1, 1, 'R'], [2, 1, 7, 1, 'r'], [1, 2, 8, 1, 'R'], [11, 0, 1, 2, 'p'], [11, 2, 1, 1, 'g'], [11, 3, 1, 4, 'H'], [0, 5, 1, 1, 'b'], [0, 6, 1, 1, 'y'], [0, 7, 1, 1, 'G']],
+  builder: [[3, 0, 4, 1, 'y'], [2, 1, 6, 1, 'y'], [4, 0, 2, 2, 'o'], [0, 2, 10, 1, 'y'], [2, 6, 1, 1, 'o'], [7, 6, 1, 1, 'o'], [9, 3, 1, 1, 'g'], [11, 3, 1, 1, 'g'], [9, 4, 3, 1, 'g'], [10, 5, 1, 2, 'g']],
+  pirate: [[2, 0, 6, 1, 'D'], [1, 1, 8, 1, 'D'], [4, 1, 2, 1, 'w'], [0, 2, 10, 1, 'y'], [7, 3, 2, 1, 'K'], [5, 4, 3, 2, 'K'], [11, 0, 1, 5, 'g'], [10, 5, 2, 1, 'y']],
+};
+const SBODY=[
+  [1, 3, 8, 4, 'B'], [0, 5, 1, 1, 'B'], [9, 5, 1, 1, 'B'], [1, 6, 8, 1, 'S'],
+  [1, 7, 1, 1, 'B'], [3, 7, 1, 1, 'B'], [6, 7, 1, 1, 'B'], [8, 7, 1, 1, 'B'],
+  [3, 4, 1, 2, 'K'], [6, 4, 1, 2, 'K'],
+];
+let size='small';
+const fill=c=>c==='B'?'currentColor':c==='S'?'color-mix(in srgb,currentColor 78%,#000)':P[c];
+const art=d=>`<svg viewBox="${size==='small'?'0 0 12 8':'0 0 16 12'}" shape-rendering="crispEdges" aria-hidden="true">${(size==='small'?[...SBODY,...SMALL[d]]:[...BODY,...D[d][1]]).map(([x,y,w,h,c])=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" style="fill:${fill(c)}"/>`).join('')}</svg>`;
+const cards=()=>{$('dolls').innerHTML=Object.keys(D).map(d=>`<button id="d-${d}" data-d="${d}">${art(d)}${D[d][0]}</button>`).join('');for(const b of $('sizes').children)b.ariaPressed=b.dataset.s===size};cards();
+$('cols').innerHTML=C.map(([n,c])=>`<button data-c="${c}" style="--b:${c}" aria-label="${n}" title="${n}"></button>`).join('');
+const rows=()=>{$('panel').innerHTML=Object.keys(map).map(k=>{const a=A.find(x=>x[0]===k)??[k,'','','Sonnet','24.0k · $0.12','1m','Working on it'];return `<button data-a="${k}"><div></div><div><b>${k}</b><span>${a[3]} · high</span><span>${a[4]}</span></div><i>◌ Working · ${a[5]}<span>${a[6]}</span></i></button>`}).join('')};rows();
+const draw=()=>{const s=map[sel];document.documentElement.style.setProperty('--c',s.color);
+$('big').innerHTML=art(s.doll);$('who').textContent=sel;$('what').textContent=D[s.doll][0]+' · '+s.color;
+$('pick').value=s.color;if(document.activeElement!==$('hex'))$('hex').value=s.color;
+for(const b of $('dolls').children)b.ariaPressed=b.dataset.d===s.doll;
+for(const b of $('cols').children)b.ariaPressed=b.dataset.c===s.color;
+for(const b of $('panel').children){const m=map[b.dataset.a];b.ariaPressed=b.dataset.a===sel;b.children[0].innerHTML=art(m.doll);b.children[0].style.color=b.querySelector('b').style.color=m.color}
+$('del').hidden=BUILTIN.has(sel);$('del').textContent='Remove '+sel;
+$('json').textContent='{\n'+Object.entries(map).map(([k,v])=>`  "${k}": { "doll": "${v.doll}", "color": "${v.color}" }`).join(',\n')+'\n}';
+try{localStorage.setItem(KEY,JSON.stringify({map,sel}))}catch{}};
+const set=o=>{Object.assign(map[sel],o);$('msg').textContent='';draw()};
+$('dolls').onclick=e=>{const b=e.target.closest('button');if(b)set({doll:b.dataset.d})};
+$('sizes').onclick=e=>{const b=e.target.closest('button');if(b){size=b.dataset.s;cards();draw()}};
+$('cols').onclick=e=>{const b=e.target.closest('button');if(b)set({color:b.dataset.c})};
+$('panel').onclick=e=>{const b=e.target.closest('button');if(b){sel=b.dataset.a;draw()}};
+$('pick').oninput=e=>set({color:e.target.value});
+$('hex').oninput=e=>{if(HEX.test(e.target.value))set({color:e.target.value.toLowerCase()})};$('hex').onblur=()=>setTimeout(draw);
+$('reset').onclick=()=>{map=base();sel='implementer';rows();draw();$('msg').textContent='Defaults restored.'};
+$('add').onsubmit=e=>{e.preventDefault();const k=$('name').value.trim();if(!NAME.test(k)){$('msg').textContent='Use letters, digits and - _ : . @ in the name.';return}
+if(!Object.hasOwn(map,k))map[k]={doll:'coder',color:'#ff7ac6'};sel=k;$('name').value='';$('msg').textContent=k+' added.';rows();draw()};
+$('del').onclick=()=>{delete map[sel];sel='implementer';rows();draw()};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$('json').textContent+'\n'],{type:'application/json'}));a.download='agent-panel.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').textContent);$('msg').textContent='Copied.'}catch{getSelection().selectAllChildren($('json'));$('msg').textContent='Selected, press Ctrl+C to copy.'}};
+draw();
+}</script></body></html>

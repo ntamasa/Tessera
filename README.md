@@ -39,11 +39,11 @@ Tessera is a set of Claude Code **skills** and **subagents** in `~/.claude`. You
 Tessera installs into your Claude Code user folder, `~/.claude` (Windows: `C:\Users\<you>\.claude`), so it works in every project.
 
 1. **Prerequisites:** [Claude Code](https://claude.com/claude-code), logged in with a claude.ai account (`/login`; the design reviews need it), and git. Everything else (Node.js, GitHub CLI, Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin) `/setup-factory` installs or tells you how to.
-2. **Copy the files** of this repository into `~/.claude`, keeping the folders: `agents/`, `hooks/`, `references/`, `skills/` and `docs/`. Files with the same name are replaced, everything else in `~/.claude` stays.
+2. **Copy the files** of this repository into `~/.claude`, keeping the folders: `agents/`, `hooks/`, `references/`, `skills/`, `docs/` and `optional/`. Files with the same name are replaced, everything else in `~/.claude` stays.
 
    ```sh
    git clone https://github.com/ntamasa/Tessera.git
-   cp -r Tessera/agents Tessera/hooks Tessera/references Tessera/skills Tessera/docs ~/.claude/
+   cp -r Tessera/agents Tessera/hooks Tessera/references Tessera/skills Tessera/docs Tessera/optional ~/.claude/
    ```
 
 3. **CLAUDE.md:** paste the content of this repository's `CLAUDE.md` into your own `~/.claude/CLAUDE.md` (create it if you have none). It holds the rules every session follows, such as the commit format in `references/commits.md`.
@@ -51,6 +51,17 @@ Tessera installs into your Claude Code user folder, `~/.claude` (Windows: `C:\Us
 5. **Per project:** open the project and run `/setup-factory`. It checks the machine and the project, fixes the agents' guard-hook path for your machine, installs what it can, runs `/jira-setup` and `/github-setup`, and lists the steps only you can do (Jira API token, GitHub token). `/setup-factory check` only reports. Details: [One-time project setup](#one-time-project-setup).
 
 Then start with `claude --agent factory` and type what you need.
+
+### Optional: agent panel
+
+A side panel that shows the session's agents next to the chat: what each one is doing, its model, effort, context, estimated cost and running time, plus your 5-hour and weekly usage limits. Every agent type has its own Claude doll and color. It only displays, and uses no extra tokens: Tessera works the same without it.
+
+- **Install:** `/setup-factory` asks once, and installs nothing without your yes. `/setup-factory panel` brings the question back, and also updates or removes it. Copying `optional/` in step 2 doesn't install it yet. Afterwards run `/reload-plugins` or restart Claude Code.
+- **Open:** `/agent-panel` shows or hides it. It opens by itself once per session, when the first agent starts, if the terminal is at least 144 columns wide.
+- **Keys:** `Ctrl+X Tab` enters the panel, and so does `Alt+A` if you let the setup add it to `~/.claude/keybindings.json`. ↑ / ↓ select an agent, Enter folds its last steps out or in, `Open` shows the agent in the main chat, where you can write to it, Esc goes back to the prompt.
+- **Customize:** `/config` has `autoOpen`, `animate`, `density` and `dollSize`. For your own dolls and colors, open `~/.claude/optional/agent-panel/docs/doll-picker.html` in a browser and save the downloaded file as `~/.claude/agent-panel.json` (Windows: `%USERPROFILE%\.claude\agent-panel.json`).
+- **Remove:** `/setup-factory panel` → Remove, or delete the `~/.claude/skills/agent-panel/` folder and the `alt+a` line in `~/.claude/keybindings.json`.
+- **Tested** only on Linux with Claude Code 2.1.358. Not tested on Windows.
 
 ---
 
@@ -355,6 +366,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 - **Repo:** `.gitignore` ignores `.claude/worktrees/`, and `.worktreeinclude` lists `.env`.
 - **Everything at once:** `/setup-factory` checks the machine and the project, installs what it can without asking (through the **installer** agent: Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin; plus the repo files), runs `jira-setup` and `github-setup`, and lists the steps only you can do. `/setup-factory check` only reports.
 - **Existing UI, no design files:** `/design-baseline` documents it as it is.
+- **Optional, agent panel:** `/setup-factory panel` installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. `/agent-panel` shows or hides it. Tessera works the same without it. Not tested on Windows.
 
 ### Your role (the human)
 
@@ -370,7 +382,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 |---|---|
 | `claude --agent factory`, then "…" | start a feature or bug, run it all |
 | factory session: `continue`, path, key or `status` |\| key \| status]` | where things stand, continue one |
-| `/setup-factory [check]` | set up or check Tessera |
+| `/setup-factory [check \| panel]` | set up or check Tessera, or its optional agent panel |
 | `/intent "…"` | start step by step |
 | `/intent-revise <path> "…"` | change an intent |
 | `/to-design [intent]` | design the UI |
