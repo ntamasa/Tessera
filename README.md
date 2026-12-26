@@ -38,7 +38,7 @@ Tessera is a set of Claude Code **skills** and **subagents** in `~/.claude`. You
 
 Tessera installs into your Claude Code user folder, `~/.claude` (Windows: `C:\Users\<you>\.claude`), so it works in every project.
 
-1. **Prerequisites:** [Claude Code](https://claude.com/claude-code), logged in with a claude.ai account (`/login`; the design reviews need it), git, and Docker (the metrics database). Everything else (Node.js, GitHub CLI, Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin) `/setup-factory` installs or tells you how to.
+1. **Prerequisites:** [Claude Code](https://claude.com/claude-code), logged in with a claude.ai account (`/login`; the design reviews need it), git, and Docker (the run metrics' database). Everything else (Node.js, GitHub CLI, Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin) `/setup-factory` installs or tells you how to.
 2. **Copy the files** of this repository into `~/.claude`, keeping the folders: `agents/`, `hooks/`, `references/`, `skills/`, `docs/`, `optional/` and `metrics/`. Files with the same name are replaced, everything else in `~/.claude` stays.
 
    ```sh
@@ -354,7 +354,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 - **GitHub:** `/github-setup` → gh login, remote, a `develop` branch, labels, Actions on, the `FACTORY_GATE_TOKEN` secret (a fine-grained PAT with Contents + Pull requests read/write), a CI workflow on `pull_request`, and the merge gate workflow on the default branch *and* `develop` (you merge those PRs yourself).
 - **Repo:** `.gitignore` ignores `.claude/worktrees/`, and `.worktreeinclude` lists `.env`.
 - **Everything at once:** `/setup-factory` checks the machine and the project, installs what it can without asking (through the **installer** agent: Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin; plus the repo files), runs `jira-setup` and `github-setup`, and lists the steps only you can do. `/setup-factory check` only reports.
-- **Metrics database:** `/setup-factory` starts a Postgres database in Docker for the run metrics: lead time, blockers, review rounds, rework and where agents spend their time. Required, see section 8.
+- **Run metrics:** `/setup-factory` adds the hooks that measure every agent run, and a Postgres database in Docker that keeps the numbers. Required, see section 8.
 - **Existing UI, no design files:** `/design-baseline` documents it as it is.
 - **Optional, agent panel:** `/setup-factory panel` installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. `/agent-panel` shows or hides it. Tessera works the same without it. Not tested on Windows. See section 9.
 
@@ -401,29 +401,46 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 
 ---
 
-## 8 · Metrics database
+## 8 · Run metrics
 
-A Postgres database in a container for the factory's run metrics, with reports that show where the time goes and whether a change to Tessera made it faster. It starts empty. **Tessera doesn't record runs into it yet:** rows come in through `load`.
+Every factory run is measured, so you can see where the time goes and whether a change to Tessera made it faster. Claude Code hooks record each agent when it starts, runs a command and ends, and store it in a Postgres database in a container. No agent writes metrics, a hook takes about a tenth of a second, and an error in one can't stop a run.
 
-### Use it
+### What is recorded
 
-- **Setup:** part of `/setup-factory`, and required: the factory doesn't start without it. It needs Docker and listens on localhost:5433 only. By hand: `node ~/.claude/metrics/metrics.mjs setup`.
-- **Load rows:** `node ~/.claude/metrics/metrics.mjs load <file or folder>` takes JSONL, one row per line with its `table` and the columns of `metrics/schema.sql`. Loading the same rows again never duplicates them.
-- **See the numbers:** `node ~/.claude/metrics/metrics.mjs report`, or one of them: `report stories --project Brewlog`.
-- **Several machines, one database:** put `TESSERA_DB_URL=postgres://user:password@host:5432/db?sslmode=require` (Postgres 16 or newer) into `~/.claude/tessera-metrics/db.env` on each machine before the setup. The local container isn't used then.
-- **Stop it:** `node ~/.claude/metrics/metrics.mjs down` keeps the data, `up` starts it again. Its password and port (`TESSERA_DB_PASSWORD`, `TESSERA_DB_PORT`) are in `db.env`.
+| Table | One row is | With |
+|---|---|---|
+| `runs` | one run of one agent | agent, model, project, epic, story, PR, start, end, result (DONE, BLOCKED, PASS, CHANGES…) |
+| `commands` | one command, or one wait for an answer | kind (unit, e2e, build, Docker, git, waiting, your answers…), start, end, failed or not |
+| `blockers` | one reason an implementer stopped | subtasks, kind of reason, triage class (A, B or C) |
+| `findings` | one reviewer finding | PR, reviewer, rule or judgement, what happened to it |
+
+Only numbers, ids, times and categories: no prompts, code, commands or output, and nothing outside the factory's agents. The user and the machine are pseudonyms.
+
+### When
+
+- **An agent starts:** its row is in the database at once, as RUNNING. **It ends:** its end, result, commands, blockers and findings follow at once.
+- **The computer turns off or the terminal closes:** every finished agent is already stored. The one that was running keeps its start and its commands so far, and becomes INTERRUPTED.
+- **The database is down:** the rows wait in `~/.claude/tessera-metrics/sessions/`, and the next load picks them up.
 
 ### Reports
+
+`node ~/.claude/metrics/metrics.mjs report` shows all of them, `report stories --project Brewlog` one.
 
 | Report | Shows |
 |---|---|
 | `stories` | per story: lead time, minutes of build, tickets, spec and review, implementer runs, blockers, review rounds. Agents running at the same time count once |
 | `epics` | rework (share of build, ticket and spec time after a story's first review) and parallelism (1 = one implementer at a time) |
 | `commands` | per agent: time in unit tests, e2e, build, Docker, waiting, and so on |
-| `blockers` | what stopped implementers, and the triage class (A, B or C; empty when unknown) |
+| `blockers` | what stopped implementers, and the triage class (empty when unknown) |
 | `findings` | per PR and round: reviewer, rule or judgement, and what happened to it |
 
-They are views over four tables (`runs`, `commands`, `blockers`, `findings`), so any SQL client works too.
+They are views over the four tables, so any SQL client works too. Times are measured, except for commands sent to the background: only their start is known. The kinds of commands and blockers are recognised from their wording: treat them as a good estimate.
+
+### Setup
+
+- **Required, part of `/setup-factory`:** the factory doesn't start without it. It needs Docker, asks for a pseudonym, adds the hooks to `~/.claude/settings.json` and starts the database (localhost:5433 only). By hand: `node ~/.claude/metrics/metrics.mjs setup --user user-1`. Use the same pseudonym on each of your machines, and never a name or email.
+- **Several machines, one database:** put `TESSERA_DB_URL=postgres://user:password@host:5432/db?sslmode=require` (Postgres 16 or newer) into `~/.claude/tessera-metrics/db.env` on each machine before the setup. The local container isn't used then.
+- **Stop the database:** `node ~/.claude/metrics/metrics.mjs down` keeps the data. The next agent starts it again. Its password and port (`TESSERA_DB_PASSWORD`, `TESSERA_DB_PORT`) are in `db.env`.
 
 ---
 

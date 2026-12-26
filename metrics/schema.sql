@@ -12,9 +12,9 @@ create table if not exists runs (
   epic text, story text,
   pr int, head text,                -- reviewers only
   caller text,                      -- spec-triage | review-triage, for tickets and specs fixed in a loop
-  started_at timestamptz not null, ended_at timestamptz not null,
-  input_tokens bigint, output_tokens bigint, cache_read_tokens bigint, cache_write_tokens bigint,
-  result text                       -- DONE | BLOCKED | PASS | CHANGES | FINISHED | UNFINISHED
+  started_at timestamptz not null,
+  ended_at timestamptz,             -- null while it runs
+  result text                       -- RUNNING, then DONE | BLOCKED | PASS | CHANGES | FINISHED | UNFINISHED (no report) | INTERRUPTED
 );
 create table if not exists commands (
   id text primary key,
@@ -29,7 +29,7 @@ create table if not exists blockers (
   run_id text not null references runs on delete cascade,
   subtasks text[] not null,
   trigger text not null,
-  triage_class text                 -- A | B | C, null if the logs don't say
+  triage_class text                 -- A | B | C, null if unknown
 );
 create table if not exists findings (
   id text primary key,
@@ -48,7 +48,9 @@ $$ select coalesce(round(sum(extract(epoch from upper(x) - lower(x)))::numeric /
 
 -- The time a run really worked: without the time an agent waited for the answer to a question.
 create view spans as
-select r.*, tstzmultirange(tstzrange(r.started_at, greatest(r.ended_at, r.started_at)))
+select r.id, r.project, r.agent_type, r.story, r.pr, r.started_at, r.ended_at,
+  coalesce(r.epic, case when r.story is not null then max(r.epic) over (partition by r.project, r.story) end) as epic, -- a story can start before its epic branch is checked out
+  tstzmultirange(tstzrange(r.started_at, greatest(r.ended_at, r.started_at)))
   - coalesce((select range_agg(tstzrange(c.started_at, c.ended_at)) from commands c where c.run_id = r.id and c.kind = 'relay_wait' and c.ended_at >= c.started_at), '{}') as busy
 from runs r;
 
@@ -101,7 +103,7 @@ from per_run p join r using (project, agent_type) group by p.project, p.agent_ty
 
 create view blocker_metrics as
 select r.project, r.epic, b.trigger, b.triage_class, count(*) as blockers, count(distinct r.story) as stories
-from blockers b join runs r on r.id = b.run_id group by r.project, r.epic, b.trigger, b.triage_class;
+from blockers b join spans r on r.id = b.run_id group by r.project, r.epic, b.trigger, b.triage_class;
 
 create view finding_metrics as
 select r.project, f.pr, v.round, f.reviewer, f.kind, coalesce(f.decision, 'open') as decision, count(*) as findings

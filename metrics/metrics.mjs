@@ -1,21 +1,24 @@
 #!/usr/bin/env node
-// The factory's metrics database: Postgres in a container, filled from JSONL rows, read through reports.
+// The factory's metrics: hooks record every agent run (record.mjs), Postgres in a container keeps them, reports read them.
 // Node 18+, no dependencies.
 //
-//   setup                        start the database and create its tables. Safe to run again
+//   setup --user <pseudonym> [--machine <name>]   once per machine: hooks, database, tables. Safe to run again
 //   check                        is it in place? Changes nothing
-//   load [file or folder ...]    load JSONL rows (default: what's new in sessions/)
+//   load [file or folder ...]    load JSONL rows (default: what's new in sessions/; the hooks run this)
 //   report [stories|epics|commands|blockers|findings] [--project <name>]
 //   up | down                    start or stop the local database (down keeps the data)
 //
 // Data lives in ~/.claude/tessera-metrics (or TESSERA_METRICS_HOME):
+//   config.json   the pseudonyms of the user and the machine
 //   db.env        TESSERA_DB_PASSWORD and TESSERA_DB_PORT of the local database, or TESSERA_DB_URL
 //                 (postgres://user:password@host:port/db?sslmode=require) to use another Postgres instead
-//   sessions/     *.jsonl, one row per line: { "table": "runs", ...the columns of schema.sql }
+//   sessions/     *.jsonl, one row per line: { "table": "runs", "id": ..., some columns of schema.sql }.
+//                 Lines with the same id complete each other, the later one wins
+//   record.log, load.log   what went wrong in the background, if anything
 
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,9 +27,18 @@ const SELF = fileURLToPath(import.meta.url);
 const HERE = dirname(SELF);
 const CLAUDE = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 const HOME = process.env.TESSERA_METRICS_HOME || join(CLAUDE, "tessera-metrics");
+const CONFIG = join(HOME, "config.json");
+const LOCK = join(HOME, "load.lock");
+const SETTINGS = join(CLAUDE, "settings.json");
 const DB_ENV = join(HOME, "db.env");
 const SESSIONS = join(HOME, "sessions");
 const STATE = join(HOME, "state.json"); // when each database was last loaded
+const HOOK = `node "${join(HERE, "record.mjs").replace(/\\/g, "/")}"`;
+// Event -> the tools it matters for (null: no matcher).
+const HOOKS = {
+  SubagentStart: null, SubagentStop: null, SessionEnd: null,
+  PreToolUse: "AskUserQuestion", PostToolUse: "Bash|PowerShell|AskUserQuestion|Agent", PostToolUseFailure: "Bash|PowerShell|AskUserQuestion",
+};
 const TABLES = ["runs", "commands", "blockers", "findings"];
 const REPORTS = {
   stories: "select project, epic, story, lead_min, agents_min, build_min, tickets_min, spec_min, review_min, implementer_runs as builds, blockers, review_rounds as rounds from story_metrics",
@@ -57,7 +69,36 @@ const option = (argv, name) => {
 
 // ---------- Setup ----------
 
-function cmdSetup() {
+const isOurs = (h) => /metrics\/record\.mjs"?$/.test(String(h?.command || "").replace(/\\/g, "/"));
+
+function readSettings() {
+  if (!existsSync(SETTINGS)) return {};
+  const s = readJson(SETTINGS);
+  if (!s || typeof s !== "object" || Array.isArray(s)) fail(`${SETTINGS} isn't valid JSON: fix it first, it was left alone`);
+  return s;
+}
+const hooksInPlace = (settings) => Object.entries(HOOKS).every(([event, matcher]) =>
+  (settings.hooks?.[event] || []).some((g) => (g.matcher || null) === matcher && (g.hooks || []).some((h) => h.command === HOOK)));
+
+function installHooks() {
+  const settings = readSettings();
+  if (hooksInPlace(settings)) return;
+  settings.hooks = { ...settings.hooks };
+  for (const [event, matcher] of Object.entries(HOOKS)) {
+    const others = (settings.hooks[event] || []).map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !isOurs(h)) })).filter((g) => g.hooks.length);
+    settings.hooks[event] = [...others, { ...(matcher && { matcher }), hooks: [{ type: "command", command: HOOK, timeout: 10 }] }];
+  }
+  writeFileSync(SETTINGS, JSON.stringify(settings, null, 2) + "\n"); // in place: it may be a link
+}
+
+function cmdSetup(argv) {
+  const old = readJson(CONFIG) || {};
+  const user = option(argv, "user") || old.user;
+  const machine = option(argv, "machine") || old.machine || `machine-${randomBytes(3).toString("hex")}`;
+  if (!user) fail("choose a pseudonym: setup --user user-1 (the same one on each of your machines, a different one for each person)");
+  for (const v of [user, machine]) if (!/^[\w-]{1,40}$/.test(v)) fail(`"${v}": only letters, digits, - and _ (no name or email)`);
+  write(CONFIG, JSON.stringify({ ...old, user, machine }, null, 2) + "\n");
+  installHooks();
   if (!dbUrl()) cmdUp();
   cmdLoad([]); // creates the tables
 }
@@ -69,9 +110,11 @@ function cmdCheck() {
     if (spawnSync("docker", ["compose", "version"]).status !== 0) return say("Docker with Compose isn't installed (the metrics database runs in it)", "you: install Docker: https://docs.docker.com/get-docker/");
     if (spawnSync("docker", ["info"], { timeout: 20000 }).status !== 0) return say("Docker isn't running", "you: start Docker");
   }
-  if (!dbUrl() && !dbEnv().TESSERA_DB_PASSWORD) return say("the metrics database isn't set up", "auto: node ~/.claude/metrics/metrics.mjs setup");
+  const c = readJson(CONFIG);
+  if (!c?.user || !c?.machine) return say("the metrics aren't set up", "auto: node ~/.claude/metrics/metrics.mjs setup --user <pseudonym>");
+  if (!hooksInPlace(readSettings()) || (!dbUrl() && !dbEnv().TESSERA_DB_PASSWORD)) return say("the metrics' hooks or database aren't set up", "auto: node ~/.claude/metrics/metrics.mjs setup");
   try { psql("select 1 from runs limit 1;", ["-q"]); } catch { return say("the metrics database doesn't answer", dbUrl() ? "you: check TESSERA_DB_URL" : "auto: node ~/.claude/metrics/metrics.mjs setup"); }
-  console.log(["OK", "the metrics database answers", ""].join("\t"));
+  console.log(["OK", `recording as ${c.user} on ${c.machine}`, ""].join("\t"));
 }
 
 function jsonlFiles(path) {
@@ -136,7 +179,7 @@ function cmdDown() {
 }
 
 // Loads JSONL files. Without paths: this machine's sessions that this database doesn't have yet.
-function load(paths = []) {
+function load(paths) {
   const state = readJson(STATE) || {};
   const target = dbUrl() ? dbUrl().replace(/^.*@/, "").replace(/\?.*$/, "") : "local";
   // A new, empty database gets everything.
@@ -145,13 +188,19 @@ function load(paths = []) {
   const files = paths.length
     ? paths.flatMap((p) => (existsSync(p) ? jsonlFiles(p) : fail(`no such file or folder: ${p}`)))
     : jsonlFiles(SESSIONS).filter((f) => statSync(f).mtimeMs >= last);
-  const rows = files.flatMap(readRows);
+  // Lines with the same id complete each other. A run whose start was never recorded is left out.
+  const merged = new Map();
+  for (const r of files.flatMap(readRows)) {
+    const key = `${r.table} ${r.id}`;
+    merged.set(key, { ...merged.get(key), ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null)) });
+  }
+  const rows = [...merged.values()].filter((r) => (r.table === "runs" ? r.started_at && r.agent_type : r.run_id) && (r.table !== "commands" || r.started_at));
   const schema = readFileSync(join(HERE, "schema.sql"), "utf8");
   const upsert = TABLES.map((t) => `
     do $$ declare cols text; sets text; begin
-      select string_agg(quote_ident(attname), ', ' order by attnum), string_agg(format('%1$I = excluded.%1$I', attname), ', ') filter (where attname <> 'id')
+      select string_agg(quote_ident(attname), ', ' order by attnum), string_agg(format('%1$I = coalesce(excluded.%1$I, t.%1$I)', attname), ', ') filter (where attname <> 'id')
         into cols, sets from pg_attribute where attrelid = '${t}'::regclass and attnum > 0 and not attisdropped;
-      execute format('insert into ${t} (%1$s) select distinct on (id) %1$s from (select r.* from stage, jsonb_populate_record(null::${t}, row) r where row->>''table'' = ''${t}'') x order by id on conflict (id) do update set %2$s', cols, sets);
+      execute format('insert into ${t} as t (%1$s) select distinct on (id) %1$s from (select r.* from stage, jsonb_populate_record(null::${t}, row) r where row->>''table'' = ''${t}'') x ${t === "runs" ? "" : "where exists (select from runs where runs.id = x.run_id)"} order by id on conflict (id) do update set %2$s', cols, sets);
     end $$;`).join("\n");
   // One transaction: a failed load changes nothing. JSON never holds the raw bytes 1 and 2, so they're safe as quote and delimiter.
   psql(`set client_min_messages = warning;\n${schema}\ncreate temp table stage (row jsonb);\ncopy stage from stdin with (format csv, quote E'\\x01', delimiter E'\\x02');\n${rows.map((r) => JSON.stringify(r)).join("\n")}\n\\.\n${upsert}\n`, ["-q", "-1", "-f", "-"]);
@@ -159,8 +208,30 @@ function load(paths = []) {
   return { files: files.length, rows: rows.length };
 }
 
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// Agents can end at the same time: one load at a time, the others wait for their turn.
+function locked(work) {
+  mkdirSync(HOME, { recursive: true });
+  for (let i = 0; ; i++) {
+    try { mkdirSync(LOCK); break; } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      if (Date.now() - (statSync(LOCK, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 600000) rmSync(LOCK, { recursive: true, force: true }); // left by a crash
+      else if (i >= 120) fail("another load is still running");
+      else sleep(1000);
+    }
+  }
+  try { return work(); } finally { rmSync(LOCK, { recursive: true, force: true }); }
+}
+
 function cmdLoad(argv) {
-  const r = load(argv);
+  const r = locked(() => {
+    try { return load(argv); } catch (e) {
+      if (!(e instanceof Fail) || dbUrl() || !dbEnv().TESSERA_DB_PASSWORD) throw e;
+      cmdUp(); // the database may just be stopped
+      return load(argv);
+    }
+  });
   console.log(`loaded ${r.rows} rows from ${r.files} sessions`);
 }
 
