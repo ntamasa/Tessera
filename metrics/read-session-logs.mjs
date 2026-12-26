@@ -206,7 +206,7 @@ function measure(records, runId) {
  * @param options.endedAt   (session id) => end of its main run in an earlier reading, for sessions whose log is gone
  * @returns Map<session id, { project, rows: object[] }>
  */
-export function readProjectLogs(dir, who, { since = "", endedAt = () => null } = {}) {
+export function readProjectLogs(dir, who, { since, endedAt }) {
   const sessions = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => loadSession(dir, f));
   const factory = [];
   for (const s of sessions) {

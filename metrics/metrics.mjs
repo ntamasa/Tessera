@@ -19,7 +19,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,8 +114,8 @@ function cmdCheck() {
 
 const newest = (dir) => Math.max(0, ...readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => statSync(join(dir, f)).mtimeMs));
 
-/** Reads the logs into SESSIONS. `since`: leave out runs that ended before it. */
-export function readLogs({ since } = {}) {
+// Reads the logs into SESSIONS, without the runs that ended before `since`: the setup's time.
+function readLogs(since) {
   const who = readJson(CONFIG);
   if (!who?.user || !who?.machine) fail("not set up: run setup --user <pseudonym> first");
   const projects = join(CLAUDE, "projects");
@@ -135,7 +135,7 @@ export function readLogs({ since } = {}) {
     const dir = join(projects, d.name);
     try {
       const latest = newest(dir);
-      if (since && (latest < Date.parse(since) || latest <= (read[d.name] || 0))) continue;
+      if (latest < Date.parse(since) || latest <= (read[d.name] || 0)) continue;
       for (const [session, s] of readProjectLogs(dir, { machine: who.machine, user: who.user }, { since, endedAt })) {
         const path = join(SESSIONS, s.project.replace(/[^\w.-]/g, "_"), `${session}.jsonl`);
         const before = existsSync(path) ? readFileSync(path, "utf8") : "";
@@ -217,8 +217,8 @@ function cmdDown() {
   if (compose(["down"], { stdio: ["ignore", "inherit", "inherit"] }).status !== 0) fail("docker compose failed");
 }
 
-/** Loads JSONL files. Without paths: this machine's sessions that this database doesn't have yet. */
-export function load(paths = []) {
+// Loads JSONL files. Without paths: this machine's sessions that this database doesn't have yet.
+function load(paths = []) {
   const state = readJson(STATE) || {};
   const target = dbUrl() ? dbUrl().replace(/^.*@/, "").replace(/\?.*$/, "") : "local";
   // A new, empty database gets everything.
@@ -281,7 +281,7 @@ function cmdCollect(argv) {
   }
   locked(() => {
     const c = readJson(CONFIG);
-    const r = readLogs({ since: c?.since || new Date().toISOString() });
+    const r = readLogs(c?.since || new Date().toISOString());
     console.log(`read ${r.sessions} factory sessions, ${r.rows} rows`);
     try {
       try { cmdLoad([]); } catch (e) {
@@ -296,14 +296,12 @@ function cmdCollect(argv) {
   });
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(SELF)) {
-  const [cmd, ...argv] = process.argv.slice(2);
-  const commands = { setup: cmdSetup, check: cmdCheck, collect: cmdCollect, report: cmdReport, load: cmdLoad, up: cmdUp, down: cmdDown };
-  try {
-    if (!commands[cmd]) fail(`usage: metrics.mjs <${Object.keys(commands).join("|")}>  (see the top of the script)`);
-    commands[cmd](argv);
-  } catch (e) {
-    console.error(`metrics: ${e.message}`);
-    process.exitCode = 1;
-  }
+const [cmd, ...argv] = process.argv.slice(2);
+const commands = { setup: cmdSetup, check: cmdCheck, collect: cmdCollect, report: cmdReport, load: cmdLoad, up: cmdUp, down: cmdDown };
+try {
+  if (!commands[cmd]) fail(`usage: metrics.mjs <${Object.keys(commands).join("|")}>  (see the top of the script)`);
+  commands[cmd](argv);
+} catch (e) {
+  console.error(`metrics: ${e.message}`);
+  process.exitCode = 1;
 }
