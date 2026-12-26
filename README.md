@@ -63,26 +63,6 @@ A side panel that shows the session's agents next to the chat: what each one is 
 - **Remove:** `/setup-factory panel` → Remove, or delete the `~/.claude/skills/agent-panel/` folder and the `alt+a` line in `~/.claude/keybindings.json`.
 - **Tested** only on Linux with Claude Code 2.1.358. Not tested on Windows.
 
-### Metrics database
-
-A Postgres database in a container for the factory's run metrics, with reports that show where the time goes and whether a change to Tessera made it faster. It starts empty. **This repository doesn't record runs into it yet:** rows come in through `load`.
-
-- **Setup:** part of `/setup-factory`, and required: the factory doesn't start without it. It needs Docker and listens on localhost:5433 only. By hand: `node ~/.claude/metrics/metrics.mjs setup`.
-- **Load rows:** `node ~/.claude/metrics/metrics.mjs load <file or folder>` takes JSONL, one row per line with its `table` and the columns of `metrics/schema.sql`. Loading the same rows again never duplicates them.
-- **See the numbers:** `node ~/.claude/metrics/metrics.mjs report`, or one of them: `report stories --project Brewlog`.
-
-  | Report | Shows |
-  |---|---|
-  | `stories` | per story: lead time, minutes of build, tickets, spec and review, implementer runs, blockers, review rounds. Agents running at the same time count once |
-  | `epics` | rework (share of build, ticket and spec time after a story's first review) and parallelism (1 = one implementer at a time) |
-  | `commands` | per agent: time in unit tests, e2e, build, Docker, waiting, and so on |
-  | `blockers` | what stopped implementers, and the triage class (A, B or C; empty when the logs don't say) |
-  | `findings` | per PR and round: reviewer, rule or judgement, and what happened to it |
-
-  They are views over four tables (`runs`, `commands`, `blockers`, `findings`), so any SQL client works too.
-- **Several machines, one database:** put `TESSERA_DB_URL=postgres://user:password@host:5432/db?sslmode=require` (Postgres 16 or newer) into `~/.claude/tessera-metrics/db.env` on each machine before the setup. The local container isn't used then.
-- **Stop it:** `node ~/.claude/metrics/metrics.mjs down` keeps the data, `up` starts it again. Its password and port (`TESSERA_DB_PASSWORD`, `TESSERA_DB_PORT`) are in `db.env`.
-
 ---
 
 ## 1 · The Tessera loop
@@ -385,7 +365,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 - **GitHub:** `/github-setup` → gh login, remote, a `develop` branch, labels, Actions on, the `FACTORY_GATE_TOKEN` secret (a fine-grained PAT with Contents + Pull requests read/write), a CI workflow on `pull_request`, and the merge gate workflow on the default branch *and* `develop` (you merge those PRs yourself).
 - **Repo:** `.gitignore` ignores `.claude/worktrees/`, and `.worktreeinclude` lists `.env`.
 - **Everything at once:** `/setup-factory` checks the machine and the project, installs what it can without asking (through the **installer** agent: Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin; plus the repo files), runs `jira-setup` and `github-setup`, and lists the steps only you can do. `/setup-factory check` only reports.
-- **Metrics database:** `/setup-factory` starts a Postgres database in Docker for the run metrics: lead time, blockers, review rounds, rework and where agents spend their time. Required.
+- **Metrics database:** `/setup-factory` starts a Postgres database in Docker for the run metrics: lead time, blockers, review rounds, rework and where agents spend their time. Required, see section 8.
 - **Existing UI, no design files:** `/design-baseline` documents it as it is.
 - **Optional, agent panel:** `/setup-factory panel` installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. `/agent-panel` shows or hides it. Tessera works the same without it. Not tested on Windows.
 
@@ -429,3 +409,29 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 
 - Parallel agents share one `.env`: the same database and ports. Tests that need exclusive resources can collide.
 - The gate never resolves merge conflicts.
+
+---
+
+## 8 · Metrics database
+
+A Postgres database in a container for the factory's run metrics, with reports that show where the time goes and whether a change to Tessera made it faster. It starts empty. **Tessera doesn't record runs into it yet:** rows come in through `load`.
+
+### Use it
+
+- **Setup:** part of `/setup-factory`, and required: the factory doesn't start without it. It needs Docker and listens on localhost:5433 only. By hand: `node ~/.claude/metrics/metrics.mjs setup`.
+- **Load rows:** `node ~/.claude/metrics/metrics.mjs load <file or folder>` takes JSONL, one row per line with its `table` and the columns of `metrics/schema.sql`. Loading the same rows again never duplicates them.
+- **See the numbers:** `node ~/.claude/metrics/metrics.mjs report`, or one of them: `report stories --project Brewlog`.
+- **Several machines, one database:** put `TESSERA_DB_URL=postgres://user:password@host:5432/db?sslmode=require` (Postgres 16 or newer) into `~/.claude/tessera-metrics/db.env` on each machine before the setup. The local container isn't used then.
+- **Stop it:** `node ~/.claude/metrics/metrics.mjs down` keeps the data, `up` starts it again. Its password and port (`TESSERA_DB_PASSWORD`, `TESSERA_DB_PORT`) are in `db.env`.
+
+### Reports
+
+| Report | Shows |
+|---|---|
+| `stories` | per story: lead time, minutes of build, tickets, spec and review, implementer runs, blockers, review rounds. Agents running at the same time count once |
+| `epics` | rework (share of build, ticket and spec time after a story's first review) and parallelism (1 = one implementer at a time) |
+| `commands` | per agent: time in unit tests, e2e, build, Docker, waiting, and so on |
+| `blockers` | what stopped implementers, and the triage class (A, B or C; empty when unknown) |
+| `findings` | per PR and round: reviewer, rule or judgement, and what happened to it |
+
+They are views over four tables (`runs`, `commands`, `blockers`, `findings`), so any SQL client works too.

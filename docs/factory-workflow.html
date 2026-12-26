@@ -298,7 +298,7 @@
   <li><b>GitHub:</b> <code>/github-setup</code> → gh login, remote, a <code>develop</code> branch, labels, Actions on, the <code>FACTORY_GATE_TOKEN</code> secret (a fine-grained PAT with Contents + Pull requests read/write), a CI workflow on <code>pull_request</code>, and the merge gate workflow on the default branch <i>and</i> <code>develop</code> (you merge those PRs yourself).</li>
   <li><b>Repo:</b> <code>.gitignore</code> ignores <code>.claude/worktrees/</code>, and <code>.worktreeinclude</code> lists <code>.env</code>.</li>
   <li><b>Everything at once:</b> <code>/setup-factory</code> checks the machine and the project, installs what it can without asking (through the <b>installer</b> agent: Playwright + Chromium, <code>designmd</code>, the ui-ux-pro-max plugin; plus the repo files), runs <code>jira-setup</code> and <code>github-setup</code>, and lists the steps only you can do. <code>/setup-factory check</code> only reports.</li>
-  <li><b>Metrics database:</b> <code>/setup-factory</code> starts a Postgres database in Docker for the run metrics: lead time, blockers, review rounds, rework and where agents spend their time. Required.</li>
+  <li><b>Metrics database:</b> <code>/setup-factory</code> starts a Postgres database in Docker for the run metrics: lead time, blockers, review rounds, rework and where agents spend their time. Required, see section 8.</li>
   <li><b>Existing UI, no design files:</b> <code>/design-baseline</code> documents it as it is.</li>
   <li><b>Optional, agent panel:</b> <code>/setup-factory panel</code> installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. <code>/agent-panel</code> shows or hides it. Tessera works the same without it. Not tested on Windows.</li>
 </ul>
@@ -343,6 +343,30 @@
 </ul>
 </div>
 </div>
+</div>
+
+<!-- ============ PAGE 9 ============ -->
+<div class="page">
+<h2>8 · Metrics database</h2>
+<p>A Postgres database in a container for the factory's run metrics, with reports that show where the time goes and whether a change to Tessera made it faster. It starts empty. <b>Tessera doesn't record runs into it yet:</b> rows come in through <code>load</code>.</p>
+<h3>Use it</h3>
+<ul>
+  <li><b>Setup:</b> part of <code>/setup-factory</code>, and required: the factory doesn't start without it. It needs Docker and listens on localhost:5433 only. By hand: <code>node ~/.claude/metrics/metrics.mjs setup</code>.</li>
+  <li><b>Load rows:</b> <code>node ~/.claude/metrics/metrics.mjs load &lt;file or folder&gt;</code> takes JSONL, one row per line with its <code>table</code> and the columns of <code>metrics/schema.sql</code>. Loading the same rows again never duplicates them.</li>
+  <li><b>See the numbers:</b> <code>node ~/.claude/metrics/metrics.mjs report</code>, or one of them: <code>report stories --project Brewlog</code>.</li>
+  <li><b>Several machines, one database:</b> put <code>TESSERA_DB_URL=postgres://user:password@host:5432/db?sslmode=require</code> (Postgres 16 or newer) into <code>~/.claude/tessera-metrics/db.env</code> on each machine before the setup. The local container isn't used then.</li>
+  <li><b>Stop it:</b> <code>node ~/.claude/metrics/metrics.mjs down</code> keeps the data, <code>up</code> starts it again. Its password and port (<code>TESSERA_DB_PASSWORD</code>, <code>TESSERA_DB_PORT</code>) are in <code>db.env</code>.</li>
+</ul>
+<h3>Reports</h3>
+<table>
+  <tr><th style="width:16%">Report</th><th>Shows</th></tr>
+  <tr><td><code>stories</code></td><td class="n">per story: lead time, minutes of build, tickets, spec and review, implementer runs, blockers, review rounds. Agents running at the same time count once</td></tr>
+  <tr><td><code>epics</code></td><td class="n">rework (share of build, ticket and spec time after a story's first review) and parallelism (1 = one implementer at a time)</td></tr>
+  <tr><td><code>commands</code></td><td class="n">per agent: time in unit tests, e2e, build, Docker, waiting, and so on</td></tr>
+  <tr><td><code>blockers</code></td><td class="n">what stopped implementers, and the triage class (A, B or C; empty when unknown)</td></tr>
+  <tr><td><code>findings</code></td><td class="n">per PR and round: reviewer, rule or judgement, and what happened to it</td></tr>
+</table>
+<p>They are views over four tables (<code>runs</code>, <code>commands</code>, <code>blockers</code>, <code>findings</code>), so any SQL client works too.</p>
 </div>
 
 <script>
