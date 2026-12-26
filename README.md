@@ -109,7 +109,7 @@ flowchart TB
 
 - **Happy path:** intent → design → spec → tickets → implement → PR → review → gate merges into the epic branch. When every story of the epic is merged, the epic goes through one final PR into `develop`. The factory agent runs the plan row without stopping; run by hand, each skill asks *Start / Later* for the next one.
 - **Build:** `to-implement` starts one implementer per ready story, all in parallel, each in its own worktree. It runs exactly the commands in each ticket's **Verify** block: the affected tests per slice, the whole suite, lint and build at the end of each subtask, every e2e test at the end of the story. Each one reports back **DONE** (all green, pushed, on to `to-pr`) or **BLOCKED**.
-- **Build loop:** `to-implement` hands a **BLOCKED** report to `spec-triage`, which classifies it from the evidence: **A·B** (spec gap or ambiguity) → `to-spec`, then `to-tickets`; **C** (spec clear, the ticket didn't carry it) → `to-tickets` only. Then the implementer resumes on the same branch.
+- **Build loop:** `to-implement` hands a **BLOCKED** report to `spec-triage`, which classifies it from the evidence: **A·B** (spec gap or ambiguity) → `to-spec`, then `to-tickets`; **C** (spec clear, the ticket didn't carry it) → `to-tickets` only. Then the implementer resumes on the same branch. If its own red test was wrong, it keeps its half-built work, waits for the decision and goes on itself: it corrects the test exactly as the ticket now says, and shows it red again.
 - **Review loop:** a blocking finding or a red CI goes to `review-triage`: **D** (design wrong) → `to-design`, **S** (spec wrong) → `to-spec`, **F** (code wrong) → `to-tickets`. Each ends in `to-tickets`. **X** (reviewer wrong) is dismissed; **J** (judgement call) is fixed or kept, as triage decides. The fix is built as a new `Fix:` subtask (or `Change:` story), then *every* reviewer runs again. Judgement findings alone start at most one such round per PR.
 - **Merge:** reviewers only post verdict comments. The merge gate (a GitHub Action) reads them and merges once all passed on the same head and CI is green, waiting for you only if the PR needs human review. Each merge sends Tessera back to `to-implement` for the stories that were waiting.
 
@@ -125,7 +125,7 @@ flowchart TB
 | Spec written | `to-tickets` checks Jira; its **ticket-writer** agent (Opus 5.5, high) drafts epic, stories (max 3 points) and subtasks → the **ticket-checker** (Sonnet 5.6, low) looks for gaps → the same ticket-writer fixes them (max 2 rounds) → Jira. Before that, the dry run shows the longest chain of stories; if it's over half of them, every blocker on it is checked again. Renames `plan/` to `epic/<KEY>-…` (or `bug/…`) and pushes it. | Gap in the spec → offers `to-spec` with the change request |
 | Tickets published | `to-implement`: one Haiku **implementer** per *ready* story, all in parallel, each in its own worktree. Story → In Progress. | Ready = every blocking story is Done |
 | Implementer reports **DONE** | Subtasks → Done, branch pushed, story → In Review → `to-pr` opens the story PR → `to-review`. | Bug: final PR straight to `develop` |
-| Implementer reports **BLOCKED** | Loop count +1 (Jira label `factory-loops-n`) → `spec-triage` → A/B: `to-spec` revise → `to-tickets` update; C: `to-tickets` only → implementer resumes. | > 5 loops on a subtask → `factory-stopped` |
+| Implementer reports **BLOCKED** | Loop count +1 (Jira label `factory-loops-n`) → `spec-triage` → A/B: `to-spec` revise → `to-tickets` update; C: `to-tickets` only → implementer resumes. A wrong red test: the same implementer waits with its work and corrects the test as the ticket says. | > 5 loops on a subtask → `factory-stopped` |
 | PR opened | `to-review` starts the reviewers in the PR's marker in parallel (only one ui-ux at a time). Each posts its verdict comment tied to the head SHA. | Always code, spec, tests, security; + ui-ux if UI changed |
 | Any finding or CI failure | PR loop +1 → `review-triage` (F / S / D / X / J) → design / spec / tickets → `to-implement` builds the fix → all reviewers again. | > 5 loops → `factory-stopped`, a human finishes it |
 | Every finding dismissed (X) or kept (J) | Each finding is a review thread: the reason is replied there and the thread resolved (fixed ones are resolved once the fix is pushed). Only those reviewers re-run (same head): accept, or dispute in the thread with new evidence. | One dispute per finding; the second decision is final |
@@ -172,6 +172,7 @@ sequenceDiagram
     P-->>You: A·B: to-spec asks you the open question
     P->>J: update tickets (new Change: if Done)
     TI->>I: resume (merge container first)
+    TI->>I: or, wrong red test: approve the fix → same agent goes on
   end
   I-->>TI: REPORT: DONE (whole suite + e2e green)
   TI->>J: subtasks Done · story In Review
@@ -329,7 +330,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 | implementer | Haiku 5.5 | Builds the subtasks of one story with the `tdd` skill: red test commit, green code commit. Whole suite green after every subtask, e2e green at the end of the story. Checks every subtask before coding and reports all open questions at once. |
 | reviewer-code | Sonnet 5.5 | Documented standards, fit with the spec's technical design, error handling. Fowler code smells as judgement findings. |
 | reviewer-spec | Sonnet 5.5 | Does the code do what the requirements and business rules say? Checks for missing, wrong and scope-creep behavior. |
-| reviewer-tests | Sonnet 5.5 | Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite and checks red before green. |
+| reviewer-tests | Sonnet 5.5 | Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite, checks red before green, and compares every corrected red test with its ticket. |
 | reviewer-security | Opus 5.5 | Injection, XSS, authz / IDOR, data exposure, input limits, secrets, web settings, dependencies. Always escalates security features (H2). |
 | reviewer-ui-ux | Sonnet 5.5 | Runs the app with Playwright and compares every state with the design files. Checks flows, feedback and accessibility. Marks problems the design itself causes "(design)". |
 
@@ -339,7 +340,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 
 - No agent merges, approves, edits, closes or labels a PR. Only reviewers may comment.
 - Agents only *read* Jira. The orchestrators update it. Only the ticket-writer publishes tickets, and it never runs tests, builds, installs or Docker.
-- **Red-test lock:** while HEAD is a red commit (marked with a git note in `refs/notes/factory-red`), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test.
+- **Red-test lock:** while HEAD is a red commit (marked with a git note in `refs/notes/factory-red`), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test. A wrong red test can be corrected once per approval: the ticket describes the correction, `to-implement` approves it, and the corrected test is a new red commit, locked again.
 
 ### Loop caps
 

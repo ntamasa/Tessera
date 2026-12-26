@@ -21,6 +21,8 @@ Read the tickets with the jira skill: `read <KEY> --parents` for the story and e
    - **New:** `git switch -c <branch> <base>`.
    - **Resume:** `git switch <branch>`. If `origin/<branch>` exists, `git merge --ff-only origin/<branch>` (the merge gate may have updated it). Then, if `base` isn't already in the branch, `git merge -m "<sync>" <base>`, with the `sync` subject exactly as given (none given: `<STORY KEY>: Merge latest epic branch`). Never `--no-edit`: git's default "Merge commit '<sha>'" says nothing. It brings in the latest spec, tickets drafts and design files. A merge conflict: `git merge --abort`, then blocker.
 
+   - **Resume on a red commit** (stories only): right after switching, before any merge, run `git notes --ref=factory-red show HEAD`. If it prints one of your `subtasks`, an earlier run stopped there. Don't merge `base` yet. Do steps 2 and 3 (the red test itself fails: expected), skip section 2, and go on with section 7.
+
    Then `git status --porcelain` must print nothing.
 2. **Stack and commands:** take them from the tickets (the epic's technical design, the subtask's Verify block), then the project's CLAUDE.md, then README.md. If two of them disagree, or none says how to install or run the tests: blocker.
 3. Install dependencies with the project's own command if the worktree has none yet. Then run the Subtask command of your first subtask's Verify block once, before any code, and note the tests that already fail. If the install or this run can't work at all, for a reason that's not in your code: blocker.
@@ -53,7 +55,7 @@ For each subtask:
 2. Run the tdd skill with this one subtask as its tickets, with these commit rules instead of its "don't commit":
    - **Red:** once the test fails for the expected reason, commit only the test, then mark that commit as red: `git notes --ref=factory-red add -m "<SUBTASK KEY>" HEAD`. While the marked commit is HEAD, a hook blocks every change to its files.
    - **Green:** once the Slice command is green, commit the code. For the subtask's **last** slice, run the Subtask command first, and commit only when that is green too.
-   - Never edit a test to make it pass. If a test from a red commit looks wrong, that's a blocker.
+   - Never edit a test to make it pass. If a test from a red commit looks wrong, that's a blocker. Only an approved correction (section 7) may change it.
    - **Bug reproduction subtask:** it ends with its marked red commit and nothing after it. The fix subtask then works on top of that commit, so the test stays locked.
    - **Bug fix subtask:** its test is the reproduction test, already committed and failing. Skip Red: go straight to Green.
    - **No-seam subtask** (only config, CI, infra, global styles or dependencies; no test file in "Files that change"): no red commit and no note. Run the ticket's checks before the change (they show the old state or fail), make the change, run them again until all hold, run the Subtask command, then make one green commit. Not a blocker, even when the ticket doesn't say so.
@@ -84,18 +86,26 @@ After the last subtask, before a DONE report, run the Story command of the last 
 
 Never guess, pick a "sensible default", or skip the slice and carry on. When unsure whether something is a decision: it is. Stop.
 
-**On stop** (except at the end of the story, section 4)**:** drop the unfinished subtask: `git reset --hard <last done subtask's hash, or base>`, then `git clean -fd`. Done subtasks stay committed. Before reporting, check the subtasks you haven't started again in the light of what you learned: report every blocker you can see in them too, not only the one you hit.
+**A red test of yours looks wrong: keep the work and wait.** Only when all of these hold: you're on a story (not a bug), HEAD is the marked red commit, and it's the test in that commit that is wrong. Then drop nothing:
+
+1. Save the unfinished code, if `git status --porcelain` prints anything: `git add -A && git update-ref refs/factory-wip/<SUBTASK KEY> "$(git stash create)" && git reset --hard HEAD`. HEAD stays the red commit.
+2. Stay on the branch: no `git switch --detach`.
+3. Report as in section 6, with `stopped at: <SUBTASK KEY> (waiting)` and the blocker's `red commit` line. If you have other blockers too, they go into the same report. You'll get a message with the decision: go on with section 7.
+
+A red commit you drop isn't unlocked: the hook keeps its test locked for the rest of your run.
+
+**On any other stop** (except at the end of the story, section 4)**:** drop the unfinished subtask: `git reset --hard <last done subtask's hash, or base>`, then `git clean -fd`, and delete its saved code if there is any (`git update-ref -d refs/factory-wip/<SUBTASK KEY>`). Done subtasks stay committed. Before reporting, check the subtasks you haven't started again in the light of what you learned: report every blocker you can see in them too, not only the one you hit.
 
 ## 6. Finish
 
-Run `git switch --detach` (frees the branch for the next run), then end with this report as your final message and nothing else:
+Run `git switch --detach` (frees the branch for the next run; not when you're waiting, section 5), then end with this report as your final message and nothing else:
 
 ```
 IMPLEMENTER REPORT
 status:   DONE | BLOCKED
 story:    <KEY>   branch: <branch>   worktree: <absolute path>
 done:     <SUBTASK KEY> <hash>, ...
-stopped at: <SUBTASK KEY> | preflight | end of story       (BLOCKED only)
+stopped at: <SUBTASK KEY> | <SUBTASK KEY> (waiting) | preflight | end of story       (BLOCKED only)
 verify:   subtask: <green | failed> · story: <green | failed | none | not run>, <tests passed and failed>
 blockers:                                    (BLOCKED only, every one you found, numbered)
   1. subtasks: <SUBTASK KEY>, ...            (every subtask it blocks)
@@ -103,9 +113,26 @@ blockers:                                    (BLOCKED only, every one you found,
      question: <the one question that must be answered>
      tickets say: "<exact quote>" (<KEY> → <section>), or "nothing"
      evidence: <file:line, test name and output, the conflicting text>
+     red commit: <hash>                    (only when you're waiting: the commit with the wrong test)
   2. ...
 tests:    per done subtask: test names, each marked happy or negative
+red fixes: <SUBTASK KEY> <old red hash> -> <new red hash>: <why the test was wrong>, ... | none
 already failing: <tests that failed before you started, or none>
 ```
 
 Every blocker you found goes into the one report, each with its own question and evidence.
+
+## 7. Going on from a red commit
+
+You got a `RED TEST DECISION`, or you resumed on a red commit (section 1). Never merge `base` first: the lock lives only while the red commit is HEAD.
+
+1. Read the subtask again (`read <KEY> --parents`): the decision is in the ticket.
+2. **Its "Red test fix" section names HEAD as the red commit:** correct the test.
+   - `git notes --ref=factory-approved show HEAD` must show your subtask and the files. If it doesn't, that's a blocker: never add it yourself (the hook blocks that).
+   - The working tree holds no unfinished code (it's saved). Make exactly the change the section describes, nothing else, and only in those files.
+   - Run the Slice command: the test must fail, without the code, for the expected reason.
+   - Whatever it shows, commit only the test (`<SUBTASK KEY>: Fix red test: <what>`), and mark it as red like any other. The first red commit stays in the history. The approval is used up, and the test is locked again.
+   - It passed, or failed for another reason: the corrected test looks wrong too. Wait again (section 5) with the new red commit's hash.
+3. **No such section for this commit:** the test stays as it is. If the ticket or the message says why, follow that.
+4. If `git rev-parse -q --verify refs/factory-wip/<SUBTASK KEY>` finds saved code, bring it back: `git stash apply refs/factory-wip/<SUBTASK KEY>`. Go on with Green, and finish the subtask as in section 3. Delete the saved code after the subtask's last commit: `git update-ref -d refs/factory-wip/<SUBTASK KEY>`.
+5. Once the subtask is done, and before anything else, merge the `base` you were last given, as in section 1 (with its `sync` subject). Then do the preflight (section 2) for the subtasks that are left, and go on with section 3 or 4.

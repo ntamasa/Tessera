@@ -33,6 +33,7 @@ Stop and explain if any fails:
    - **Story:** container = its epic's branch: `git ls-remote --heads origin "epic/<EPIC KEY>-*"`. Branch = `branch-name.mjs story <KEY> "<summary>"`, created from the container. No epic branch: skip and report ("no epic branch").
    - **Bug:** container = branch = `git ls-remote --heads origin "bug/<KEY>-*"`. The implementer works on it directly. None: skip and report.
    - `base` = the container's current commit (`git rev-parse origin/<container>`). `resume` = whether the branch already exists (always true for a bug).
+   - **Left waiting by an earlier session** (`resume: true`, and `git notes --ref=factory-red show <branch>` prints one of its subtasks that isn't Done): if that subtask's "Red test fix" section names this commit and `git notes --ref=factory-approved show <branch>` finds nothing, approve it (step 5.4). Then remove the worktree that still has the branch (`git worktree list`), as in step 5.4.
    - `sync` (stories with `resume: true` only): the subject of the merge that brings `base` into the story branch, following `~/.claude/references/commits.md`: `<STORY KEY>: Merge <what> from <why>`. Never let git write its default "Merge commit '<sha>'".
      - `<what>`: from `git diff --name-only <story branch>...<base>` (`origin/<branch>` if pushed, else the local branch): `spec.md` → "spec", `tickets.json` or `tickets/` → "ticket", `design/` → "design", joined with "and", then " updates" (`spec and ticket updates`). None of these changed → "latest epic branch".
      - `<why>`: after spec-triage (step 5.3) → `spec loopback`; called `from to-review` → `review loopback`; otherwise none, and drop ` from <why>`.
@@ -62,12 +63,12 @@ Follow the implementer skill. End with the IMPLEMENTER REPORT.
 In a factory run, an agent or background task finishing shows only its status line from the factory agent's rules (`~/.claude/agents/factory.md`): never what it changed, checked or found, loop counts, leftover worktrees, or "nothing is waiting".
 
 1. Transition every subtask under `done` to "Done".
-2. Remove its worktree: `git worktree remove <worktree>`. If that fails, leave it and list it in the final report.
+2. Remove its worktree: `git worktree remove <worktree>`, unless it's **waiting** (`stopped at: <KEY> (waiting)`: a red test of its own looks wrong): then keep the worktree and the agent's id, for step 5.4. If removing fails, leave it and list it in the final report.
 3. **DONE:** push the branch (`git push -u origin <branch>`) and transition the item to "In Review".
 4. **BLOCKED** reports list every blocker the implementer found (usually all of them, from its preflight). Sort them first.
    **Blockers about the machine**, not the tickets: a tool missing or too old (the project needs Node 24 and 22 is installed, Playwright has no browser), so installing the dependencies or the first test run fails. No loop count, no triage: install it as `~/.claude/references/installs.md` says, then start the item's implementer again with `resume: true` (free the branch first, step 3). Blocked by the machine again after an install: handle it as below. If the report also has other blockers, install first, then triage those.
 5. **Other blockers:** add 1 to the loop count of every subtask the report's blockers name (once per report, however many blockers name it) and store it on the subtask as the label `factory-loops-<n>` (replace the old one; keep every other label: `update --labels` replaces the whole list).
-   - **Any over 5:** add the label `factory-stopped` to the story or bug (keeping its other labels). It stops here, and its report goes into the final report.
+   - **Any over 5:** add the label `factory-stopped` to the story or bug (keeping its other labels). It stops here, and its report goes into the final report. If it was waiting, remove its worktree: the code is saved in `refs/factory-wip/<KEY>`.
    - **Otherwise:** queue the report for triage, with all its blockers.
 
 Items that don't depend on a blocked one keep running while it's triaged.
@@ -78,8 +79,19 @@ When the queue has reports (others may still be running in the background):
 
 1. Group the queued reports by spec (the `tickets.json` that holds the blocked subtask's key, on the container branch). A blocked ticket no `tickets.json` holds wasn't made by the factory: it stops, gets `factory-stopped`, and goes into the final report.
 2. Per spec: switch the main checkout to its container branch (`git switch <container>`, clean tree), then call the Skill tool with "spec-triage" with all its reports. It classifies each blocker from the evidence, fixes the spec and/or tickets (asking the user only through to-spec), commits and pushes them on the container, and returns a TRIAGE RESULT.
-3. For every story in the result: re-read it from Jira, set `base` to the container's new commit and `sync` to its spec-loopback subject (step 2), free the branch (step 3), and start its implementer again with `resume: true`: it merges the container into its branch first, so it sees the new spec and design files. A new story the triage created joins the plan like any other.
-4. If spec-triage stops (an unresolved gap, or the user stops it), the item gets `factory-stopped` and goes into the final report.
+3. For every story in the result, except the waiting ones (5.4): re-read it from Jira, set `base` to the container's new commit and `sync` to its spec-loopback subject (step 2), free the branch (step 3), and start its implementer again with `resume: true`: it merges the container into its branch first, so it sees the new spec and design files. A new story the triage created joins the plan like any other.
+4. **A waiting implementer** goes on where it stopped, with its work:
+   1. The result says `red test fix` for its subtask: read the subtask from Jira. Its "Red test fix" section must name the report's red commit and the files. Approve exactly that, once, in the main checkout: `git notes --ref=factory-approved add -m "<SUBTASK KEY>" -m "<file>" [-m "<file>"] <red commit>`. Only you write this note, and only from the ticket. Never approve a bug's reproduction test, or anything the ticket doesn't describe. If the section is missing or names another commit, triage that report again.
+   2. Send it to **the same agent** with SendMessage:
+
+      ```
+      RED TEST DECISION   subtask: <KEY>   red commit: <hash>
+      decision: <fix approved | the test stays: <why, from the result>>
+      base: <container's new commit>   sync: <its spec-loopback subject>
+      The ticket is updated. Go on with section 7 of the implementer skill.
+      ```
+   3. **It can't be reached** (SendMessage fails, or its worktree is gone): free the branch by removing the old worktree. If that has uncommitted changes, save them first, in that worktree: `git add -A && git update-ref refs/factory-wip/<SUBTASK KEY> "$(git stash create)" && git reset --hard HEAD`. Then start a new implementer with `resume: true` (step 3): it finds the red commit and the saved code itself.
+5. If spec-triage stops (an unresolved gap, or the user stops it), the item gets `factory-stopped` and goes into the final report.
 
 ## 6. Final report
 

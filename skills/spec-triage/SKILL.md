@@ -27,6 +27,11 @@ Put every blocker into exactly one class:
 
 Evidence for every class: quote the spec section (heading) and the ticket text, or state that there is none.
 
+**A red test that looks wrong** (the blocker has a `red commit`: the implementer waits with its work):
+- **Only the test's technique is wrong** (setup, selector, wait, helper, mock wiring): class C, even if the spec says nothing about it. The ticket-writer decides the correction.
+- **The expected value or the behavior is in question:** A or B. The user decides it in `to-spec`, and the ticket-writer then writes the correction.
+- **The test is right** (the implementer misread the ticket, or its code is wrong): class C. The ticket gets what makes it clear, and no correction.
+
 **When the evidence doesn't settle it,** pick the class that goes back further: A over B, B over C. A wrong A only costs a question in `to-spec`; a wrong C hides a spec gap.
 
 Outside a factory run, show the user one block per blocker (the blocked subtask, the question, the class, the evidence); in a factory run, only the triage line per item. Then go straight on to step 3. Don't wait for a confirmation.
@@ -36,6 +41,7 @@ Outside a factory run, show the user one block per blocker (the blocked subtask,
 1. **A and B:** call the Skill tool with "to-spec", arguments: the spec's intent path, `from spec-triage`, and one change request that lists every A and B blocker (the question, the evidence, and for B the readings). `to-spec` grills the user, revises the spec in place and commits. Don't answer any question for it.
 2. **Tickets, always:** call the Skill tool with "to-tickets", arguments: the spec path and a change note listing:
    - every blocked subtask and what it must now contain or point to (C blockers: the spec section that answers it),
+   - for a wrong red test: `red test fix`, the red commit's hash, its file, what's wrong with the evidence, and what stays as it is; or `the test stays`, with the reason,
    - `from spec-triage`, so it runs its update mode without asking "Update or Stop" and applies the done-work rule.
 
    `to-tickets` updates not-done subtasks in place and creates new subtasks for changes to done work.
@@ -48,6 +54,8 @@ End with a block for `to-implement`:
 ```
 TRIAGE RESULT  spec: <path>  commit: <hash>
 BREW-103  class A  updated in place
+BREW-104  class C  updated in place, red test fix 1a2b3c4: src/brews/list.spec.ts
+BREW-106  class C  updated in place, the test stays: the ticket asks for 409, the code returned 400
 BREW-102  done     new subtask BREW-120 "Change: ..." (blocked by BREW-104)
 ```
 

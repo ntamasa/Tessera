@@ -32,7 +32,7 @@
   tr { break-inside:avoid; }
   td:first-child { font-weight:600; }
   td.n { font-weight:400; }
-  table.agents td { padding:.6mm 2mm .6mm 0; line-height:1.35; }
+  table.agents td { padding:.4mm 2mm .4mm 0; line-height:1.29; }
   ul.fit { line-height:1.32; } ul.fit li { margin-bottom:.5mm; }
   ol, ul { margin:0 0 2.5mm; padding-left:5mm; }
   li { margin-bottom:1mm; }
@@ -107,7 +107,7 @@
 <ul class="fit">
   <li><b>Happy path:</b> intent → design → spec → tickets → implement → PR → review → gate merges into the epic branch. When every story of the epic is merged, the epic goes through one final PR into <code>develop</code>. The factory agent runs the plan row without stopping; run by hand, each skill asks <i>Start / Later</i> for the next one.</li>
   <li><b>Build:</b> <code>to-implement</code> starts one implementer per ready story, all in parallel, each in its own worktree. It runs exactly the commands in each ticket's <b>Verify</b> block: the affected tests per slice, the whole suite, lint and build at the end of each subtask, every e2e test at the end of the story. Each one reports back <b>DONE</b> (all green, pushed, on to <code>to-pr</code>) or <b>BLOCKED</b>.</li>
-  <li><b>Build loop:</b> <code>to-implement</code> hands a <b>BLOCKED</b> report to <code>spec-triage</code>, which classifies it from the evidence: <b>A·B</b> (spec gap or ambiguity) → <code>to-spec</code>, then <code>to-tickets</code>; <b>C</b> (spec clear, the ticket didn't carry it) → <code>to-tickets</code> only. Then the implementer resumes on the same branch.</li>
+  <li><b>Build loop:</b> <code>to-implement</code> hands a <b>BLOCKED</b> report to <code>spec-triage</code>, which classifies it from the evidence: <b>A·B</b> (spec gap or ambiguity) → <code>to-spec</code>, then <code>to-tickets</code>; <b>C</b> (spec clear, the ticket didn't carry it) → <code>to-tickets</code> only. Then the implementer resumes on the same branch. If its own red test was wrong, it keeps its half-built work, waits for the decision and goes on itself: it corrects the test exactly as the ticket now says, and shows it red again.</li>
   <li><b>Review loop:</b> a blocking finding or a red CI goes to <code>review-triage</code>: <b>D</b> (design wrong) → <code>to-design</code>, <b>S</b> (spec wrong) → <code>to-spec</code>, <b>F</b> (code wrong) → <code>to-tickets</code>. Each ends in <code>to-tickets</code>. <b>X</b> (reviewer wrong) is dismissed; <b>J</b> (judgement call) is fixed or kept, as triage decides. The fix is built as a new <code>Fix:</code> subtask (or <code>Change:</code> story), then <i>every</i> reviewer runs again. Judgement findings alone start at most one such round per PR.</li>
   <li><b>Merge:</b> reviewers only post verdict comments. The merge gate (a GitHub Action) reads them and merges once all passed on the same head and CI is green, waiting for you only if the PR needs human review. Each merge sends Tessera back to <code>to-implement</code> for the stories that were waiting.</li>
 </ul>
@@ -124,7 +124,7 @@
   <tr><td>Spec written</td><td class="n"><code>to-tickets</code> checks Jira; its <b>ticket-writer</b> agent (Opus 5.5, high) drafts epic, stories (max 3 points) and subtasks → the <b>ticket-checker</b> (Sonnet 5.6, low) looks for gaps → the same ticket-writer fixes them (max 2 rounds) → Jira. Before that, the dry run shows the longest chain of stories; if it's over half of them, every blocker on it is checked again. Renames <code>plan/</code> to <code>epic/&lt;KEY&gt;-…</code> (or <code>bug/…</code>) and pushes it.</td><td class="n">Gap in the spec → offers <code>to-spec</code> with the change request</td></tr>
   <tr><td>Tickets published</td><td class="n"><code>to-implement</code>: one Haiku <b>implementer</b> per <i>ready</i> story, all in parallel, each in its own worktree. Story → In Progress.</td><td class="n">Ready = every blocking story is Done</td></tr>
   <tr><td>Implementer reports <b>DONE</b></td><td class="n">Subtasks → Done, branch pushed, story → In Review → <code>to-pr</code> opens the story PR → <code>to-review</code>.</td><td class="n">Bug: final PR straight to <code>develop</code></td></tr>
-  <tr><td>Implementer reports <b>BLOCKED</b></td><td class="n">Loop count +1 (Jira label <code>factory-loops-n</code>) → <code>spec-triage</code> → A/B: <code>to-spec</code> revise → <code>to-tickets</code> update; C: <code>to-tickets</code> only → implementer resumes.</td><td class="n">&gt; 5 loops on a subtask → <code>factory-stopped</code></td></tr>
+  <tr><td>Implementer reports <b>BLOCKED</b></td><td class="n">Loop count +1 (Jira label <code>factory-loops-n</code>) → <code>spec-triage</code> → A/B: <code>to-spec</code> revise → <code>to-tickets</code> update; C: <code>to-tickets</code> only → implementer resumes. A wrong red test: the same implementer waits with its work and corrects the test as the ticket says.</td><td class="n">&gt; 5 loops on a subtask → <code>factory-stopped</code></td></tr>
   <tr><td>PR opened</td><td class="n"><code>to-review</code> starts the reviewers in the PR's marker in parallel (only one ui-ux at a time). Each posts its verdict comment tied to the head SHA.</td><td class="n">Always code, spec, tests, security; + ui-ux if UI changed</td></tr>
   <tr><td>Any finding or CI failure</td><td class="n">PR loop +1 → <code>review-triage</code> (F / S / D / X / J) → design / spec / tickets → <code>to-implement</code> builds the fix → all reviewers again.</td><td class="n">&gt; 5 loops → <code>factory-stopped</code></td></tr>
   <tr><td>All findings X or J</td><td class="n">Reason replied in the finding's thread, resolved. Those reviewers re-run: accept or dispute.</td><td class="n">One dispute; the second decision is final</td></tr>
@@ -259,7 +259,7 @@
   <tr><td>implementer</td><td class="n">Haiku 5.5</td><td class="n">Builds the subtasks of one story with the <code>tdd</code> skill: red test commit, green code commit. Whole suite green after every subtask, e2e green at the end of the story. Checks every subtask before coding and reports all open questions at once.</td></tr>
   <tr><td>reviewer-code</td><td class="n">Sonnet 5.5</td><td class="n">Documented standards, fit with the spec's technical design, error handling. Fowler code smells as judgement findings.</td></tr>
   <tr><td>reviewer-spec</td><td class="n">Sonnet 5.5</td><td class="n">Does the code do what the requirements and business rules say? Checks for missing, wrong and scope-creep behavior.</td></tr>
-  <tr><td>reviewer-tests</td><td class="n">Sonnet 5.5</td><td class="n">Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite and checks red before green.</td></tr>
+  <tr><td>reviewer-tests</td><td class="n">Sonnet 5.5</td><td class="n">Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite, checks red before green, and compares every corrected red test with its ticket.</td></tr>
   <tr><td>reviewer-security</td><td class="n">Opus 5.5</td><td class="n">Injection, XSS, authz / IDOR, data exposure, input limits, secrets, web settings, dependencies. Always escalates security features (H2).</td></tr>
   <tr><td>reviewer-ui-ux</td><td class="n">Sonnet 5.5</td><td class="n">Runs the app with Playwright and compares every state with the design files. Checks flows, feedback and accessibility. Marks problems the design itself causes "(design)".</td></tr>
 </table>
@@ -268,10 +268,10 @@
 <div class="grid2">
 <div>
 <h3>Hard guardrails (agent-guard hook)</h3>
-<ul>
+<ul class="fit">
   <li>No agent merges, approves, edits, closes or labels a PR. Only reviewers may comment.</li>
   <li>Agents only <i>read</i> Jira. The orchestrators update it. Only the ticket-writer publishes tickets, and it never runs tests, builds, installs or Docker.</li>
-  <li><b>Red-test lock:</b> while HEAD is a red commit (marked with a git note in <code>refs/notes/factory-red</code>), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test.</li>
+  <li><b>Red-test lock:</b> while HEAD is a red commit (marked with a git note in <code>refs/notes/factory-red</code>), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test. A wrong red test can be corrected once per approval: the ticket describes the correction, <code>to-implement</code> approves it, and the corrected test is a new red commit, locked again.</li>
 </ul>
 <h3>Loop caps</h3>
 <ul style="margin-bottom:0">
@@ -560,7 +560,7 @@ function label(s, x, y, t, o = {}) {
     ['Implementer', 'agent'], ['to-pr · to-review', 'skill'], ['Reviewers', 'agent'], ['GitHub · gate', 'gate'],
   ];
   const X = P.map((_, i) => 42 + i * 85);
-  const H = 823, s = setup('seq', 680, H);
+  const H = 846, s = setup('seq', 680, H);
   const y0 = 54, step = 23;
 
   // frames first (behind)
@@ -569,9 +569,9 @@ function label(s, x, y, t, o = {}) {
     mk(s, 'rect', { x:6, y:y1, width:t.length * 5.1 + 16, height:14, rx:4, fill:'#e11d48' });
     mk(s, 'text', { x:14, y:y1 + 10, style:'font-size:8.4px;font-weight:700;fill:#fff' }, t);
   }
-  const Y = (i) => y0 + 22 + i * step + (i >= 10 ? 12 : 0) + (i >= 15 ? 12 : 0) + (i >= 21 ? 12 : 0) + (i >= 25 ? 12 : 0);
-  frame(Y(10) - 20, Y(14) + 9, 'LOOP · BLOCKED (max 5 per subtask)');
-  frame(Y(21) - 20, Y(24) + 9, 'LOOP · BLOCKING FINDING OR CI RED (max 5 per PR, only judgement findings: 1)');
+  const Y = (i) => y0 + 22 + i * step + (i >= 10 ? 12 : 0) + (i >= 16 ? 12 : 0) + (i >= 22 ? 12 : 0) + (i >= 26 ? 12 : 0);
+  frame(Y(10) - 20, Y(15) + 9, 'LOOP · BLOCKED (max 5 per subtask)');
+  frame(Y(22) - 20, Y(25) + 9, 'LOOP · BLOCKING FINDING OR CI RED (max 5 per PR, only judgement findings: 1)');
 
   P.forEach(([n, k], i) => {
     mk(s, 'line', { x1:X[i], y1:36, x2:X[i], y2:H - 6, stroke:'#cbd5e1', 'stroke-width':1, 'stroke-dasharray':'3 3' });
@@ -607,22 +607,23 @@ function label(s, x, y, t, o = {}) {
   msg(12, 1, 0, 'A·B: to-spec asks you the open question', { dash:1, col:'red', cls:'lr' });
   msg(13, 1, 2, 'update tickets (new Change: if Done)', { col:'red', cls:'lr' });
   msg(14, 3, 4, 'resume (merge container first)', { col:'red', cls:'lr' });
-  msg(15, 4, 3, 'REPORT: DONE (whole suite + e2e green)', { dash:1 });
-  msg(16, 3, 2, 'subtasks Done · story In Review');
-  msg(17, 3, 5, 'push branch · to-pr <keys>');
-  msg(18, 5, 7, 'open story PR (factory label, reviewers)');
-  msg(19, 5, 6, 'start reviewers in parallel');
-  msg(20, 6, 7, 'PR comment: verdict + head SHA');
-  msg(21, 6, 5, 'REVIEW REPORT', { dash:1, col:'red', cls:'lr' });
-  msg(22, 5, 1, 'review-triage → design / spec / tickets', { col:'red', cls:'lr' });
-  msg(23, 5, 3, 'to-implement: build Fix: subtask', { col:'red', cls:'lr' });
-  msg(24, 5, 6, 're-review all on the new head', { col:'red', cls:'lr' });
-  msg(25, 0, 7, 'only if H1–H4: review + add human-approved', { dash:1 });
-  msg(26, 7, 7, 'all PASS · CI green → merge', { col:'green', cls:'lg' });
-  msg(27, 5, 2, 'story → Done');
-  msg(28, 5, 5, 'epic complete → final PR → review → cleanup');
-  msg(29, 7, 7, 'merge epic into develop', { col:'green', cls:'lg' });
-  msg(30, 5, 3, 'continue: start waiting stories');
+  msg(15, 3, 4, 'or, wrong red test: approve the fix → same agent goes on', { col:'red', cls:'lr' });
+  msg(16, 4, 3, 'REPORT: DONE (whole suite + e2e green)', { dash:1 });
+  msg(17, 3, 2, 'subtasks Done · story In Review');
+  msg(18, 3, 5, 'push branch · to-pr <keys>');
+  msg(19, 5, 7, 'open story PR (factory label, reviewers)');
+  msg(20, 5, 6, 'start reviewers in parallel');
+  msg(21, 6, 7, 'PR comment: verdict + head SHA');
+  msg(22, 6, 5, 'REVIEW REPORT', { dash:1, col:'red', cls:'lr' });
+  msg(23, 5, 1, 'review-triage → design / spec / tickets', { col:'red', cls:'lr' });
+  msg(24, 5, 3, 'to-implement: build Fix: subtask', { col:'red', cls:'lr' });
+  msg(25, 5, 6, 're-review all on the new head', { col:'red', cls:'lr' });
+  msg(26, 0, 7, 'only if H1–H4: review + add human-approved', { dash:1 });
+  msg(27, 7, 7, 'all PASS · CI green → merge', { col:'green', cls:'lg' });
+  msg(28, 5, 2, 'story → Done');
+  msg(29, 5, 5, 'epic complete → final PR → review → cleanup');
+  msg(30, 7, 7, 'merge epic into develop', { col:'green', cls:'lg' });
+  msg(31, 5, 3, 'continue: start waiting stories');
 })();
 
 /* ---------------- Diagram 3: git ---------------- */

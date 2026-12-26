@@ -92,7 +92,9 @@ function record(input, config) {
     if (type === "implementer") {
       const r = parseImplementerReport(report);
       result = r.status || before || "UNFINISHED"; // an agent can stop again after its report
-      r.blockers.forEach((b, i) => rows.push({ table: "blockers", id: `${runId}:b${i + 1}`, run_id: runId, subtasks: b.subtasks, trigger: b.trigger }));
+      // A waiting implementer goes on after the decision and can be blocked again: the first report's blockers stay.
+      const waits = readRows(path).filter((c) => c.run_id === runId && c.kind === "relay_wait").length;
+      r.blockers.forEach((b, i) => rows.push({ table: "blockers", id: `${runId}:${waits ? `w${waits}:` : ""}b${i + 1}`, run_id: runId, subtasks: b.subtasks, trigger: b.trigger }));
     } else if (type.startsWith("reviewer-")) {
       const r = parseReviewReport(report);
       result = r.verdict || before || "UNFINISHED";

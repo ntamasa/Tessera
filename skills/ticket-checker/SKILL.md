@@ -30,7 +30,8 @@ Walk through what the implementer would build, step by step:
 5. **No contradiction** between the subtasks, the spec and the code. Look especially at whether an earlier subtask's tests, and the existing ones, stay green after a later subtask's change.
 6. **Nothing forbidden is needed:** no new dependency the tickets don't name, nothing from "Out of scope".
 7. **Verify block:** it's there with its rows, its test files and commands exist (or the subtask creates them; check scripts in package.json or the like), and no clearly affected test is missing (search for tests that use the changed files). No whole suite in the Slice row if single files can be run. Only the story's last subtask has the Story row.
-8. **Story dependencies:** a story's drafts use something another story creates, but the story isn't blocked by it (directly or through other blockers): a gap. So is a blocker whose reason in `needs` is wrong: the blocking story doesn't create that, or the code already has it.
+8. **Red test fix**, if there is one: its files exist, the change is exact enough to make without a decision, it doesn't make the test check less, and an expected value differs only where the spec says so.
+9. **Story dependencies:** a story's drafts use something another story creates, but the story isn't blocked by it (directly or through other blockers): a gap. So is a blocker whose reason in `needs` is wrong: the blocking story doesn't create that, or the code already has it.
 
 ## Rules
 

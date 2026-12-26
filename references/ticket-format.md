@@ -143,6 +143,17 @@ Draft `tickets/S1.1.md`, in this order. Leave out sections that don't apply.
 
 Unverified: <detail>. Build it as written; if it fails, report a blocker.
 
+## Red test fix
+**Red commit:** `1a2b3c4` · **Files:** `src/brews/list.spec.ts`
+**Wrong:** <what in the test is wrong, one sentence>
+**Fix:** <the exact change>. Sample (new):
+
+```ts
+<the corrected line or lines>
+```
+
+**Stays:** <the test cases, assertions and expected values that don't change>
+
 ## Hard logic
 ```ts
 // only the part that needs thinking
@@ -171,6 +182,7 @@ Unverified: <detail>. Build it as written; if it fails, report a blocker.
   - A helper that another subtask uses too: give its name and place here (which file, at which level).
   - Never put a code block inside a list item: Jira would get it as running text.
 - **Unverified:** a detail that only running the code could prove goes to the end of the Technique block, on its own line: `Unverified: <detail>. Build it as written; if it fails, report a blocker.` Leave the line out when there's none.
+- **Red test fix:** only after a triage, when a red test the implementer has already committed turned out wrong. It's the only change to that test anyone may make, so it must be exact: the red commit's hash and files as reported, and the change itself. It corrects how the test works, never makes it check less. An expected value changes only if the spec says so: quote its section. Correct the Technique block and the test cases the same way, so the ticket doesn't contradict itself. If the corrected test turns out wrong too, a new section replaces this one.
 - **Red step:** if the subtask has no test seam (only config, CI, infra, global styles or dependencies), start "Tests that prove it" with `No unit seam (<what>): checked by <checks>. No red commit.`, and list the checks with what each shows before and after the change. If its tests cover behavior the code already has (a fix that only adds or tightens tests), start it with `Test-only: no red commit.` and add one mutation check per test (`temporarily <smallest edit to the code>, and test <n> fails; revert`). Either way, "Done when" ends with "one green commit".
 - **Verify:** required in every subtask. The coder runs exactly these commands to check its work and never picks a test itself. Every command is complete, runs from the git root, and comes from the project's CLAUDE.md, README.md or its scripts.
   - **Slice:** the subtask's own test files plus every existing test file its change can affect: the tests of the files it changes, and of the code that uses them. No whole suite, and no e2e unless the subtask itself adds or changes an e2e test: then the affected e2e files are here too, after the command that updates the stack. If the project can't run single test files, put the whole suite here. No test seam: leave the row out.

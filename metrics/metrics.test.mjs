@@ -112,6 +112,11 @@ test("a story: every run is stored as it happens, and nothing private", (t) => {
   i2.start(); i2.stop("IMPLEMENTER REPORT\nstatus:   DONE"); i2.start(); i2.stop("Acknowledged.");
   assert.equal(get("agent:i2").result, "DONE");
 
+  // A waiting implementer goes on after the decision: a second blocker doesn't overwrite the first.
+  const iw = agent("iw", "implementer");
+  iw.start(); iw.stop(BLOCKED); iw.start(); iw.stop(BLOCKED); iw.start(); iw.stop("IMPLEMENTER REPORT\nstatus:   DONE");
+  assert.deepEqual([get("agent:iw:b1").trigger, get("agent:iw:w1:b1").trigger, get("agent:iw").result], ["faulty_test", "faulty_test", "DONE"]);
+
   const r1 = agent("r1", "reviewer-code");
   r1.start(); r1.given("pr: #7 https://x   kind: story   key: SHOP-2\nbase: 1111111   head: abcdef1234"); r1.stop(CHANGES);
   assert.deepEqual([get("agent:r1").pr, get("agent:r1").head, get("agent:r1").story, get("agent:r1").result], [7, "abcdef1234", "SHOP-2", "CHANGES"]);
