@@ -315,7 +315,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 | ticket-writer | Opus 5.5 high | Breaks the spec into epic, stories and subtasks, fixes what the ticket-checker finds, and publishes them for `to-tickets`. Reads code, never runs any. |
 | ticket-checker | Sonnet 5.6 low | Checks the drafts through the implementer's eyes before publishing. Read only. |
 | installer | Haiku 5.5 | Installs or upgrades a tool a step needs (Node.js, Playwright, `designmd`…) and answers in one line, so installs stay out of your session. |
-| implementer | Haiku 5.5 | Builds one story with the `tdd` skill: red test commit, green code commit, whole suite green. Checks every subtask before coding and reports all open questions at once. |
+| implementer | Haiku 5.5 | Builds the subtasks of one story with the `tdd` skill: red test commit, green code commit, whole suite green. Checks every subtask before coding and reports all open questions at once. |
 | reviewer-code | Sonnet 5.5 | Documented standards, fit with the spec's technical design, error handling. Fowler code smells as judgement findings. |
 | reviewer-spec | Sonnet 5.5 | Does the code do what the requirements and business rules say? Checks for missing, wrong and scope-creep behavior. |
 | reviewer-tests | Sonnet 5.5 | Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite and checks red before green. |
@@ -332,7 +332,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 
 ### Loop caps
 
-- \> 5 blocked reports on one subtask, or > 5 review loops on one PR → `factory-stopped`. The gate never merges it, and a human finishes it. To retry in Jira, remove the label.
+- \> 5 blocked reports on one subtask, or > 5 review loops on one PR → `factory-stopped`. The gate never merges it, and a human finishes it. To retry a stopped Jira item, remove the label.
 
 ### Human review rules
 

@@ -31,6 +31,7 @@
   tr { break-inside:avoid; }
   td:first-child { font-weight:600; }
   td.n { font-weight:400; }
+  .tight td { padding-top:0.7mm; padding-bottom:0.7mm; }
   ol, ul { margin:0 0 2.5mm; padding-left:5mm; }
   li { margin-bottom:1mm; }
   .principles li b { display:inline; }
@@ -245,14 +246,14 @@
 <!-- ============ PAGE 7 ============ -->
 <div class="page">
 <h2>6 · Agents and guardrails</h2>
-<table>
+<table class="tight">
   <tr><th style="width:16%">Agent</th><th style="width:13.5%">Model</th><th>Job</th></tr>
   <tr><td>factory</td><td class="n">your session's model</td><td class="n">The conductor. Start a session with <code>claude --agent factory</code>: runs the plan phase, then the build, and shows only status lines. Its rules are its system prompt, so a long session never loses them.</td></tr>
   <tr><td>spec-writer</td><td class="n">Opus 5.5 high</td><td class="n">Writes or revises the spec and business rules for <code>to-spec</code>, grilling you through the relay.</td></tr>
   <tr><td>ticket-writer</td><td class="n">Opus 5.5 high</td><td class="n">Breaks the spec into epic, stories and subtasks, fixes what the ticket-checker finds, and publishes them for <code>to-tickets</code>. Reads code, never runs any.</td></tr>
   <tr><td>ticket-checker</td><td class="n">Sonnet 5.6 low</td><td class="n">Checks the drafts through the implementer's eyes before publishing. Read only.</td></tr>
   <tr><td>installer</td><td class="n">Haiku 5.5</td><td class="n">Installs or upgrades a tool a step needs (Node.js, Playwright, <code>designmd</code>…) and answers in one line, so installs stay out of your session.</td></tr>
-  <tr><td>implementer</td><td class="n">Haiku 5.5</td><td class="n">Builds one story with the <code>tdd</code> skill: red test commit, green code commit, whole suite green. Checks every subtask before coding and reports all open questions at once.</td></tr>
+  <tr><td>implementer</td><td class="n">Haiku 5.5</td><td class="n">Builds the subtasks of one story with the <code>tdd</code> skill: red test commit, green code commit, whole suite green. Checks every subtask before coding and reports all open questions at once.</td></tr>
   <tr><td>reviewer-code</td><td class="n">Sonnet 5.5</td><td class="n">Documented standards, fit with the spec's technical design, error handling. Fowler code smells as judgement findings.</td></tr>
   <tr><td>reviewer-spec</td><td class="n">Sonnet 5.5</td><td class="n">Does the code do what the requirements and business rules say? Checks for missing, wrong and scope-creep behavior.</td></tr>
   <tr><td>reviewer-tests</td><td class="n">Sonnet 5.5</td><td class="n">Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite and checks red before green.</td></tr>
@@ -271,7 +272,7 @@
 </ul>
 <h3>Loop caps</h3>
 <ul style="margin-bottom:0">
-  <li>&gt; 5 blocked reports on one subtask, or &gt; 5 review loops on one PR → <code>factory-stopped</code>. The gate never merges it, and a human finishes it. To retry in Jira, remove the label.</li>
+  <li>&gt; 5 blocked reports on one subtask, or &gt; 5 review loops on one PR → <code>factory-stopped</code>. The gate never merges it, and a human finishes it. To retry a stopped Jira item, remove the label.</li>
 </ul>
 </div>
 <div>
