@@ -780,10 +780,8 @@ function buildDescription(parts, label, errors) {
 }
 
 function orderIssues(issues, errors) {
-  const ids = new Set(issues.map((i) => i.id));
-  const deps = new Map(
-    issues.map((i) => [i.id, [...(i.parent && ids.has(i.parent) ? [i.parent] : []), ...(i.blockedBy || []).filter((b) => ids.has(b))]]),
-  );
+  const idOf = new Map(issues.flatMap((i) => [[i.id, i.id], ...(i.key ? [[i.key, i.id]] : [])]));
+  const deps = new Map(issues.map((i) => [i.id, [i.parent, ...(i.blockedBy || [])].map((r) => idOf.get(r)).filter(Boolean)]));
   const done = new Set();
   const order = [];
   while (order.length < issues.length) {
@@ -796,6 +794,75 @@ function orderIssues(issues, errors) {
     order.push(next);
   }
   return order;
+}
+
+// How the stories (and bugs) that aren't Done depend on each other. Subtasks don't count: to-implement waits for
+// whole stories only. Reports blockers without a reason, and subtask blockers the stories don't have.
+function storyGraph(issues, errors) {
+  const isSub = (i) => (i.type || "").toLowerCase() === "subtask";
+  const byRef = new Map(issues.flatMap((i) => [[i.id, i], ...(i.key ? [[i.key, i]] : [])]));
+  const open = issues.filter((i) => !isSub(i) && !i.done);
+  const blockers = new Map();
+  for (const i of open) {
+    for (const b of i.blockedBy || []) {
+      const why = i.needs?.[b];
+      if (typeof why !== "string" || !why.trim()) errors.push(`${i.id}: blocked by ${b} without a reason: add "needs": { "${b}": "<what it needs from ${b}>" }, or drop the blocker`);
+    }
+    for (const b of Object.keys(i.needs || {})) if (!(i.blockedBy || []).includes(b)) errors.push(`${i.id}: "needs" names ${b}, which isn't in blockedBy`);
+    blockers.set(i.id, [...new Set((i.blockedBy || []).map((b) => byRef.get(b)).filter((b) => b && !isSub(b) && !b.done).map((b) => b.id))]);
+  }
+  for (const i of issues) {
+    if (!isSub(i) || i.done) continue;
+    const story = byRef.get(i.parent);
+    if (!story || story.done) continue;
+    for (const b of i.blockedBy || []) {
+      const other = byRef.get(b);
+      const from = other && isSub(other) ? byRef.get(other.parent) : other;
+      if (!from || from === story || other.done || from.done || blockers.get(story.id)?.includes(from.id)) continue;
+      errors.push(`${i.id}: blocked by ${b} of ${from.id}, but ${story.id} isn't blocked by ${from.id}: only blockers between stories make a story wait`);
+    }
+  }
+  return { ids: open.map((i) => i.id), blockers, done: issues.filter((i) => !isSub(i) && i.done).length };
+}
+
+// Longest chain of stories that must wait for each other, and the most stories that can be built at the same time.
+function criticalPath({ ids, blockers }) {
+  const memo = new Map();
+  const chainTo = (id) => {
+    if (!memo.has(id)) memo.set(id, [...blockers.get(id).map(chainTo).reduce((a, b) => (b.length > a.length ? b : a), []), id]);
+    return memo.get(id);
+  };
+  const chain = ids.map(chainTo).reduce((a, b) => (b.length > a.length ? b : a), []);
+  // The biggest set in which no story waits for another = stories - maximum matching over "waits for, even indirectly".
+  const before = new Map();
+  const allBefore = (id) => {
+    if (!before.has(id)) before.set(id, new Set(blockers.get(id).flatMap((b) => [b, ...allBefore(b)])));
+    return before.get(id);
+  };
+  const taken = new Map();
+  const match = (id, seen) => {
+    for (const b of allBefore(id)) {
+      if (seen.has(b)) continue;
+      seen.add(b);
+      if (!taken.has(b) || match(taken.get(b), seen)) {
+        taken.set(b, id);
+        return true;
+      }
+    }
+    return false;
+  };
+  return { chain, parallel: ids.length - ids.filter((id) => match(id, new Set())).length };
+}
+
+function printCriticalPath(graph, share) {
+  if (!graph.ids.length) return;
+  const { chain, parallel } = criticalPath(graph);
+  console.log(`\nstories to build: ${graph.ids.length}${graph.done ? ` (${graph.done} Done, not counted)` : ""}`);
+  console.log(`longest chain: ${chain.length} (${chain.join(" -> ")})`);
+  console.log(`most at the same time: ${parallel}`);
+  // Two stories in a row are normal, however few there are.
+  if (chain.length > 2 && chain.length > graph.ids.length * share)
+    console.log(`WARNING: the longest chain has more than ${Math.round(share * 100)}% of the stories: check that every blocker on it is really needed`);
 }
 
 async function cmdPublish(argv) {
@@ -858,7 +925,10 @@ async function cmdPublish(argv) {
     for (const a of i.attachments || []) if (!existsSync(join(ROOT, a))) errors.push(`${i.id}: attachment not found: ${a}`);
     if (i.description) descs.set(i.id, buildDescription(i.description, i.id, errors));
   }
+  const share = manifest.maxChainShare ?? 0.5;
+  if (typeof share !== "number" || !(share > 0 && share <= 1)) errors.push("maxChainShare must be a number over 0, up to 1");
   const order = orderIssues(issues, errors);
+  const graph = storyGraph(issues, errors);
   if (errors.length) die("manifest is invalid, nothing was published:\n" + errors.map((e) => "- " + e).join("\n"));
 
   if (opts["dry-run"]) {
@@ -877,6 +947,7 @@ async function cmdPublish(argv) {
       ].filter(Boolean);
       console.log(`${i.id}\t${i.type}\t${i.key || "new"}\t${size(descs.get(i.id))}\t${i.summary || ""}${extra.length ? "\t[" + extra.join("; ") + "]" : ""}`);
     }
+    printCriticalPath(graph, share);
     console.log('dry run OK: nothing was published (offline: run sync-done first so issues that are Done in Jira show as skipped)');
     return;
   }

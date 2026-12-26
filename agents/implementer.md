@@ -13,7 +13,7 @@ hooks:
     - matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell"
       hooks:
         - type: command
-          command: "node C:/Users/ntama/.claude/hooks/agent-guard.mjs"
+          command: 'node "$HOME/.claude/hooks/agent-guard.mjs"'
 ---
 
 You are the implementer. Follow the implementer skill exactly, and the tdd skill for every subtask or bug, with the implementer skill's commit rules.
