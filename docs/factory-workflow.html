@@ -267,7 +267,7 @@
 <h3>Hard guardrails (agent-guard hook)</h3>
 <ul>
   <li>No agent merges, approves, edits, closes or labels a PR. Only reviewers may comment.</li>
-  <li>Agents only <i>read</i> Jira. Only the ticket-writer publishes; it never runs tests, builds, installs or Docker.</li>
+  <li>Agents only <i>read</i> Jira. The orchestrators update it. Only the ticket-writer publishes tickets, and it never runs tests, builds, installs or Docker.</li>
   <li><b>Red-test lock:</b> while HEAD is a red commit (marked with a git note in <code>refs/notes/factory-red</code>), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test.</li>
 </ul>
 <h3>Loop caps</h3>

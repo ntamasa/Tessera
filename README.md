@@ -327,7 +327,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 ### Hard guardrails (agent-guard hook)
 
 - No agent merges, approves, edits, closes or labels a PR. Only reviewers may comment.
-- Agents only *read* Jira. Only the ticket-writer publishes; it never runs tests, builds, installs or Docker.
+- Agents only *read* Jira. The orchestrators update it. Only the ticket-writer publishes tickets, and it never runs tests, builds, installs or Docker.
 - **Red-test lock:** while HEAD is a red commit (marked with a git note in `refs/notes/factory-red`), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test.
 
 ### Loop caps
