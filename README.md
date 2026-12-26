@@ -48,7 +48,7 @@ Tessera installs into your Claude Code user folder, `~/.claude` (Windows: `C:\Us
 
 3. **CLAUDE.md:** paste the content of this repository's `CLAUDE.md` into your own `~/.claude/CLAUDE.md` (create it if you have none). It holds the rules every session follows, such as the commit format in `references/commits.md`.
 4. **Restart Claude Code**, so it loads the new skills and agents.
-5. **Per project:** open the project and run `/setup-factory`. It checks the machine and the project, fixes the agents' guard-hook path for your machine, installs what it can, runs `/jira-setup` and `/github-setup`, and lists the steps only you can do (Jira API token, GitHub token). `/setup-factory check` only reports. Details: [One-time project setup](#one-time-project-setup).
+5. **Per project:** open the project and run `/setup-factory`. It checks the machine and the project, installs what it can, runs `/jira-setup` and `/github-setup`, and lists the steps only you can do (Jira API token, GitHub token). `/setup-factory check` only reports. Details: [One-time project setup](#one-time-project-setup).
 
 Then start with `claude --agent factory` and type what you need.
 

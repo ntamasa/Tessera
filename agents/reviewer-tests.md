@@ -12,7 +12,7 @@ hooks:
     - matcher: "Bash|PowerShell"
       hooks:
         - type: command
-          command: "node C:/Users/ntama/.claude/hooks/agent-guard.mjs"
+          command: 'node "$HOME/.claude/hooks/agent-guard.mjs"'
 ---
 
 Follow the reviewer skill. **Your axis: the tests.** If the tests don't prove what the business requires, the code can't be trusted, however good it looks.

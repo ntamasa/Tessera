@@ -12,7 +12,7 @@ hooks:
     - matcher: "Bash|PowerShell"
       hooks:
         - type: command
-          command: "node C:/Users/ntama/.claude/hooks/agent-guard.mjs"
+          command: 'node "$HOME/.claude/hooks/agent-guard.mjs"'
 ---
 
 Follow the reviewer skill. **Your axis: security.** Follow every changed value from where it enters the system to where it's stored, rendered, executed or sent.

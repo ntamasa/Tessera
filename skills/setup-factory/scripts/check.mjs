@@ -114,20 +114,20 @@ const missing = expected.filter((f) => !existsSync(join(CLAUDE, f)));
 if (missing.length) add("MISSING", "factory-files", `${missing.length} missing: ${missing.join(", ")}`, "you: copy these files back from your factory source into " + CLAUDE);
 else add("OK", "factory-files", `${expected.length} files in ${CLAUDE}`);
 
-// Agent hook paths (agents hardcode the hook's absolute path)
+// Agent hook paths (the shell that runs a hook expands $HOME on every system: sh, Git Bash and PowerShell)
 const agentsDir = join(CLAUDE, "agents");
 const badHooks = [];
 if (existsSync(agentsDir)) {
   for (const f of readdirSync(agentsDir).filter((f) => f.endsWith(".md"))) {
     const text = readFileSync(join(agentsDir, f), "utf8");
-    for (const m of text.matchAll(/command:\s*"node\s+([^"]+)"/g)) {
-      const p = m[1].trim().replace(/^~(?=[\\/])/, homedir());
-      if (!existsSync(p)) badHooks.push(`${f} -> ${m[1]}`);
+    for (const m of text.matchAll(/^\s*command:\s*(['"])node\s+(.+)\1\s*$/gm)) {
+      const written = m[2].replace(/^\\?["']|\\?["']$/g, "");
+      if (!existsSync(written.replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/])/, () => homedir()))) badHooks.push(`${f} -> ${written}`);
     }
   }
 }
-const hookPath = join(CLAUDE, "hooks", "agent-guard.mjs").replace(/\\/g, "/");
-if (badHooks.length) add("MISSING", "agent-hooks", `hook path not found: ${badHooks.join("; ")}`, `auto: in each listed agent, replace the hook path with ${hookPath}`);
+const hookPath = CLAUDE === join(homedir(), ".claude") ? "$HOME/.claude/hooks/agent-guard.mjs" : join(CLAUDE, "hooks", "agent-guard.mjs").replace(/\\/g, "/");
+if (badHooks.length) add("MISSING", "agent-hooks", `hook path not found: ${badHooks.join("; ")}`, `auto: in each listed agent, write the line as command: 'node "${hookPath}"'`);
 else add("OK", "agent-hooks", "every agent's guard hook resolves");
 
 // Run metrics: required
