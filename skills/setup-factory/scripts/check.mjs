@@ -2,7 +2,7 @@
 // Checks what the factory needs on this machine and in the current project. Changes nothing.
 //   node check.mjs [--json]
 // Line format: STATUS  id  detail  [| fix]
-//   STATUS: OK | MISSING | WARN | SKIP
+//   STATUS: OK | MISSING | WARN | SKIP | OPTIONAL (never blocks, nothing to fix)
 //   fix:    "auto: <command>"  -> Claude runs it (tools through the installer agent)
 //           "you: <step>"      -> only the user can do it
 // Jira and GitHub are not checked here: the jira / jira-setup and github-setup skills own them.
@@ -101,33 +101,48 @@ const expected = [
   ...["design-baseline", "github-setup", "grilling", "implementer", "intent", "intent-revise", "jira", "jira-setup",
     "planning-cleanup", "review-triage", "reviewer", "spec-triage", "tdd", "to-design", "to-implement", "to-pr",
     "to-review", "to-spec", "to-tickets", "web-design-guidelines", "setup-factory", "spec-writer",
-    "ticket-writer"].map((s) => `skills/${s}/SKILL.md`),
+    "ticket-writer", "ticket-checker"].map((s) => `skills/${s}/SKILL.md`),
   "skills/jira/scripts/jira.mjs", "skills/to-review/scripts/pr-threads.mjs", "skills/to-implement/scripts/branch-name.mjs", "skills/github-setup/assets/factory-merge-gate.yml",
   "skills/tdd/tests.md", "skills/tdd/mocking.md",
   ...["implementer", "reviewer-code", "reviewer-security", "reviewer-spec", "reviewer-tests", "reviewer-ui-ux", "spec-writer",
-    "ticket-writer", "installer", "factory"].map((a) => `agents/${a}.md`),
+    "ticket-writer", "ticket-checker", "installer", "factory"].map((a) => `agents/${a}.md`),
   ...["branches", "design-format", "human-review", "intent-format", "spec-format", "ticket-format", "relay", "installs"].map((r) => `references/${r}.md`),
   "hooks/agent-guard.mjs",
+  "metrics/metrics.mjs", "metrics/record.mjs", "metrics/parse.mjs", "metrics/schema.sql", "metrics/compose.yaml",
 ];
 const missing = expected.filter((f) => !existsSync(join(CLAUDE, f)));
 if (missing.length) add("MISSING", "factory-files", `${missing.length} missing: ${missing.join(", ")}`, "you: copy these files back from your factory source into " + CLAUDE);
 else add("OK", "factory-files", `${expected.length} files in ${CLAUDE}`);
 
-// Agent hook paths (agents hardcode the hook's absolute path)
+// Agent hook paths (the shell that runs a hook expands $HOME on every system: sh, Git Bash and PowerShell)
 const agentsDir = join(CLAUDE, "agents");
 const badHooks = [];
 if (existsSync(agentsDir)) {
   for (const f of readdirSync(agentsDir).filter((f) => f.endsWith(".md"))) {
     const text = readFileSync(join(agentsDir, f), "utf8");
-    for (const m of text.matchAll(/command:\s*"node\s+([^"]+)"/g)) {
-      const p = m[1].trim().replace(/^~(?=[\\/])/, homedir());
-      if (!existsSync(p)) badHooks.push(`${f} -> ${m[1]}`);
+    for (const m of text.matchAll(/^\s*command:\s*(['"])node\s+(.+)\1\s*$/gm)) {
+      const written = m[2].replace(/^\\?["']|\\?["']$/g, "");
+      if (!existsSync(written.replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/])/, () => homedir()))) badHooks.push(`${f} -> ${written}`);
     }
   }
 }
-const hookPath = join(CLAUDE, "hooks", "agent-guard.mjs").replace(/\\/g, "/");
-if (badHooks.length) add("MISSING", "agent-hooks", `hook path not found: ${badHooks.join("; ")}`, `auto: in each listed agent, replace the hook path with ${hookPath}`);
+const hookPath = CLAUDE === join(homedir(), ".claude") ? "$HOME/.claude/hooks/agent-guard.mjs" : join(CLAUDE, "hooks", "agent-guard.mjs").replace(/\\/g, "/");
+if (badHooks.length) add("MISSING", "agent-hooks", `hook path not found: ${badHooks.join("; ")}`, `auto: in each listed agent, write the line as command: 'node "${hookPath}"'`);
 else add("OK", "agent-hooks", "every agent's guard hook resolves");
+
+// Run metrics: required
+const mt = run(`node "${join(CLAUDE, "metrics", "metrics.mjs")}" check`);
+const [mtStatus, mtDetail, mtFix] = mt.out.split("\n").pop().split("\t");
+if (mtStatus === "OK" || mtStatus === "MISSING") add(mtStatus, "metrics", mtDetail, mtFix || "");
+else add("MISSING", "metrics", "the metrics check failed", "you: run `node ~/.claude/metrics/metrics.mjs check` to see why");
+
+// Optional agent panel: only reported, never MISSING
+try {
+  const { describe } = await import("./agent-panel.mjs");
+  add("OPTIONAL", "agent-panel", describe());
+} catch {
+  add("OPTIONAL", "agent-panel", "status unknown");
+}
 
 // ---------- Project ----------
 
@@ -166,5 +181,5 @@ if (!top.ok) {
 }
 
 if (process.argv.includes("--json")) console.log(JSON.stringify(results, null, 2));
-else for (const r of results) console.log(`${r.status.padEnd(8)}${r.id.padEnd(21)}${r.detail}${r.fix ? `  | ${r.fix}` : ""}`);
+else for (const r of results) console.log(`${r.status.padEnd(9)}${r.id.padEnd(21)}${r.detail}${r.fix ? `  | ${r.fix}` : ""}`);
 process.exit(results.some((r) => r.status === "MISSING") ? 1 : 0);

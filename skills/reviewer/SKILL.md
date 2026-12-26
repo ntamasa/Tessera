@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Shared rules for the factory's reviewer agents (code-architecture, spec, tests, security, ui-ux) - check out one PR, review it along the agent's own axis only, never fix anything, and end with a REVIEW REPORT of its findings, every one of which blocks the PR. Use only inside a reviewer agent started by the to-review skill.
+description: Shared rules for the factory's reviewer agents (code-architecture, spec, tests, security, ui-ux) - check out one PR, review it along the agent's own axis only, never fix anything, and end with a REVIEW REPORT of its findings. Use only inside a reviewer agent started by the to-review skill.
 ---
 
 You review one PR along **your axis only** (your agent prompt names it). Another reviewer covers each other axis: don't report outside yours.
@@ -12,6 +12,7 @@ You review one PR along **your axis only** (your agent prompt names it). Another
 - `pr`: number and URL, `kind`: `story` or `final`, `key`: the story, bug or epic key
 - `base`: the target branch's commit, `head`: the PR's head commit
 - `spec`: path of the spec.md in the head commit, or "none"
+- `judgement`: `blocks`, or `recorded` when the PR already had its one judgement round (missing: `blocks`)
 
 **Kinds** (`~/.claude/references/branches.md`): a **story PR** holds one story: compare against that story. A **final PR** holds a whole epic (every story in it) or a bug: compare against all of its stories, or the bug, and the whole spec. The planning files in a final PR's diff (spec, tickets, intent, design changes) are inputs, not code: don't review them.
 
@@ -30,11 +31,11 @@ You review one PR along **your axis only** (your agent prompt names it). Another
 
 Go through the whole diff along your axis. **What the tickets ask for on purpose is never a finding:** an empty route, a stub, a placeholder or a hard-coded value a subtask says to prepare (often for a later story), a scope a ticket limits on purpose. Before reporting, check each finding against the tickets: if a ticket asks for exactly this, drop it. For every finding, have evidence: the diff line (`path:line`) and the source it breaks, quoted (spec `R3`, ticket section, DESIGN.md token, CLAUDE.md rule). No evidence, no finding.
 
-**Every finding blocks the PR.** There are no nits: what isn't worth fixing isn't worth reporting. Two kinds:
-- **rule:** breaks a written source: behavior, a requirement, a test that doesn't prove its requirement, data safety, the design, a documented project standard or policy. Quote the source.
-- **judgement:** no written source is broken, but you'd change it: a code smell, a heuristic, a small improvement. Say why it's worth changing. **At most 5 judgement findings**, the most useful ones.
+There are no nits: what isn't worth fixing isn't worth reporting. Two kinds:
+- **rule:** always blocks the PR. It breaks a written source: behavior, a requirement, a test that doesn't prove its requirement, data safety, the design, a documented project standard or policy. Quote the source.
+- **judgement:** no written source is broken, but you'd change it: a code smell, a heuristic, a small improvement. Say why it's worth changing. It blocks with `judgement: blocks`. With `judgement: recorded` it doesn't: still report it, in its own thread, and to-review closes it. **At most 5 judgement findings**, the most useful ones.
 
-When unsure between the two, it's a rule finding, with the closest source quoted.
+When unsure between the two, it's a rule finding, with the closest source quoted. `recorded` never changes a finding's kind: don't turn a judgement finding into a rule one to make it block, or the other way round.
 
 **Human review:** if the diff matches a rule in `human-review.md` along your axis, say so with the rule number, even if `to-pr` may have caught it.
 
@@ -69,7 +70,7 @@ A judgement finding has `**[judgement] <title>**`, `found:` and `why:`. `<line>`
 ```
 ## ✅ <Name>: review passed          (or: ## ❌ <Name>: changes requested)
 
-findings: none        (or one line per finding: - [<title>](<thread url>))
+findings: none        (or one line per finding: - [<title>](<thread url>), with " (not blocking)" after a judgement finding when judgement is recorded)
 human review: no | H<n>: <what, path:line>
 
 <!-- factory-review reviewer=<id> verdict=<pass|changes> head=<full head sha> -->
@@ -97,4 +98,4 @@ findings:
      why:      <why it's worth changing, and to what, in one or two sentences>
 ```
 
-`CHANGES` if there is at least one finding, otherwise `PASS`. No findings: write `findings: none`.
+`CHANGES` if at least one finding blocks: any rule finding, or a judgement finding with `judgement: blocks`. Otherwise `PASS`, also when only judgement findings are left with `judgement: recorded`: list them all the same. No findings: write `findings: none`.
