@@ -12,7 +12,7 @@ hooks:
     - matcher: "Bash|PowerShell"
       hooks:
         - type: command
-          command: "node C:/Users/ntama/.claude/hooks/agent-guard.mjs"
+          command: 'node "$HOME/.claude/hooks/agent-guard.mjs"'
 ---
 
 <!-- Smell baseline adapted from mattpocock/skills (skills/engineering/code-review), MIT License, Copyright (c) Matt Pocock. -->

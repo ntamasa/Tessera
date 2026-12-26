@@ -1,6 +1,6 @@
 ---
 name: to-tickets
-description: Break an accepted spec.md into a Jira epic, stories or bugs, and subtasks detailed enough for a cheap coder model to implement without designing anything, then publish them through the jira skill. The ticket-writer agent (Opus, high effort) does the work and asks the user through this skill, which relays its questions and the answers word for word. Use when the user has a spec.md from to-spec and wants tickets, or asks to run to-tickets.
+description: Break an accepted spec.md into a Jira epic, stories or bugs, and subtasks detailed enough for a cheap coder model to implement without designing anything, then publish them through the jira skill. The ticket-writer agent (Opus, high effort) does the work, the ticket-checker agent checks the drafts before they are published, and the ticket-writer asks the user through this skill, which relays its questions and the answers word for word. Use when the user has a spec.md from to-spec and wants tickets, or asks to run to-tickets.
 argument-hint: "[path to spec.md, default ./spec.md]"
 ---
 
@@ -27,7 +27,14 @@ run: <factory | manual>
 Follow the ticket-writer skill. Talk to the user only through relay blocks.
 ```
 
-`run` is `factory` in a factory run (a session started with `claude --agent factory`), otherwise `manual`. Then relay until the agent sends `done` or `stopped`. It may not request any skill.
+`run` is `factory` in a factory run (a session started with `claude --agent factory`), otherwise `manual`. Then relay until the agent sends `done` or `stopped`. It may not request any skill, and only one agent: **`ticket-checker`**, which checks the drafts before they are published.
+
+- **At most twice per run.** To a third request, send `RELAY RESULT ticket-checker: not allowed here`.
+- **If the checker fails** (an error, or no `CHECKER REPORT` with a verdict): start it again once with the same prompt. This doesn't count as a round. If it fails again, stop and ask with AskUserQuestion, header "Check", options exactly "Try again" and "Publish unchecked": "The ticket check failed twice: <reason>. Nothing is published yet, the drafts are kept. Try again, or publish without the check?"
+  - **Try again:** start a new checker with the same prompt. If it fails, ask again.
+  - **Publish unchecked:** send `RELAY RESULT ticket-checker: failed, user approved publishing unchecked`.
+  - **No answer:** send nothing to the ticket-writer and stop here. Never choose for the user.
+- In a factory run, show nothing about the check except that question.
 
 ## 3. Result
 

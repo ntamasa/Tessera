@@ -13,7 +13,7 @@ hooks:
     - matcher: "Bash|PowerShell"
       hooks:
         - type: command
-          command: "node C:/Users/ntama/.claude/hooks/agent-guard.mjs"
+          command: 'node "$HOME/.claude/hooks/agent-guard.mjs"'
 ---
 
 Follow the reviewer skill. **Your axis: the UI and UX, in the running app.** Use Write only for your Playwright script and screenshots, in your scratchpad directory, never in the repo.
