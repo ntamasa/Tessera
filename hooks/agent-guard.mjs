@@ -96,8 +96,14 @@ if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(tool)) {
   if (hit) block(why(hit));
 }
 
-const WRITES = [/>/, /\btee\b/, /\bsed\s+-i/, /\brm\b/, /\bmv\b/, /\bcp\b/, /\btruncate\b/, /\bgit\s+(checkout|restore|rm|mv|stash|reset|commit)\b/,
+// Running a locked test is fine, also with its output redirected: a `>` only counts when it points at a locked file.
+const redirectsTo = (c) => [...c.matchAll(/>[>|&]?\s*["']?([^\s"'|;&<>()]+)/g)].map((m) => norm(m[1]));
+const WRITES = [/\btee\b/, /\bsed\s+-i/, /\brm\b/, /\bmv\b/, /\bcp\b/, /\btruncate\b/, /\bgit\s+(checkout|restore|rm|mv|stash|reset|commit)\b/,
   /Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|Clear-Content|WriteAll(Text|Lines|Bytes)|writeFile/i];
+if (isShell) {
+  const hit = locked.find((f) => redirectsTo(cmd).some((t) => t === norm(f) || t.endsWith(`/${norm(f)}`)));
+  if (hit) block(why(hit));
+}
 if (isShell && WRITES.some((re) => re.test(cmd))) {
   const c = norm(cmd);
   const hit = locked.find((f) => c.includes(norm(f)));

@@ -25,7 +25,7 @@ Read the tickets with the jira skill: `read <KEY> --parents` for the story and e
 2. **Stack and commands:** take them from the tickets (the epic's technical design, the subtask's Verify block), then the project's CLAUDE.md, then README.md. If two of them disagree, or none says how to install or run the tests: blocker.
 3. Install dependencies with the project's own command if the worktree has none yet. Then run the Subtask command of your first subtask's Verify block once, before any code, and note the tests that already fail. If the install or this run can't work at all, for a reason that's not in your code: blocker.
 
-**The Verify block is the only thing you run to check your work.** Run its commands exactly as written, each when its row says. Never pick, add or leave out a test. Exceptions: the checks and mutation checks a ticket lists; leave a test file out of the Slice command until a slice creates it; and when tests that already failed stop a chained command (`a && b`), its remaining parts one by one.
+**The Verify block is the only thing you run to check your work.** Run its commands exactly as written, each when its row says. Never pick, add or leave out a test, and never run a later row early: no Subtask command inside the loop, no Story command before section 4, not even to see where things stand. Exceptions: the checks and mutation checks a ticket lists; leave a test file out of the Slice command until a slice creates it; and when tests that already failed stop a chained command (`a && b`), its remaining parts one by one.
 
 A blocker from 2 or 3 doesn't stop you yet: note it and go on to the preflight (a merge conflict in 1 does: stop at once).
 
