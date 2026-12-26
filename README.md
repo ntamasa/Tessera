@@ -38,7 +38,7 @@ Tessera is a set of Claude Code **skills** and **subagents** in `~/.claude`. You
 
 Tessera installs into your Claude Code user folder, `~/.claude` (Windows: `C:\Users\<you>\.claude`), so it works in every project.
 
-1. **Prerequisites:** [Claude Code](https://claude.com/claude-code), logged in with a claude.ai account (`/login`; the design reviews need it), git, and Docker (the run metrics' database). Everything else (Node.js, GitHub CLI, Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin) `/setup-factory` installs or tells you how to.
+1. **Prerequisites:** [Claude Code](https://claude.com/claude-code), logged in with a claude.ai account (`/login`; the design reviews need it), git, and Docker (the metrics database). Everything else (Node.js, GitHub CLI, Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin) `/setup-factory` installs or tells you how to.
 2. **Copy the files** of this repository into `~/.claude`, keeping the folders: `agents/`, `hooks/`, `references/`, `skills/`, `docs/`, `optional/` and `metrics/`. Files with the same name are replaced, everything else in `~/.claude` stays.
 
    ```sh
@@ -63,11 +63,12 @@ A side panel that shows the session's agents next to the chat: what each one is 
 - **Remove:** `/setup-factory panel` → Remove, or delete the `~/.claude/skills/agent-panel/` folder and the `alt+a` line in `~/.claude/keybindings.json`.
 - **Tested** only on Linux with Claude Code 2.1.358. Not tested on Windows.
 
-### Run metrics
+### Metrics database
 
-Every factory session is measured, so you can see where the time goes and whether a change to Tessera made it faster. When a session ends, a `SessionEnd` hook starts a background script that reads that session's log and stores the numbers in a Postgres database in a container. No agent writes metrics, so runs don't get slower, and an error in the script can't stop one.
+A Postgres database in a container for the factory's run metrics, with reports that show where the time goes and whether a change to Tessera made it faster. It starts empty. **This repository doesn't record runs into it yet:** rows come in through `load`.
 
-- **Setup:** part of `/setup-factory`, and required: the factory doesn't start without it. It needs Docker, asks for a pseudonym, adds the hook to `~/.claude/settings.json` and starts the database (localhost:5433). By hand: `node ~/.claude/metrics/metrics.mjs setup --user user-1`.
+- **Setup:** part of `/setup-factory`, and required: the factory doesn't start without it. It needs Docker and listens on localhost:5433 only. By hand: `node ~/.claude/metrics/metrics.mjs setup`.
+- **Load rows:** `node ~/.claude/metrics/metrics.mjs load <file or folder>` takes JSONL, one row per line with its `table` and the columns of `metrics/schema.sql`. Loading the same rows again never duplicates them.
 - **See the numbers:** `node ~/.claude/metrics/metrics.mjs report`, or one of them: `report stories --project Brewlog`.
 
   | Report | Shows |
@@ -78,11 +79,9 @@ Every factory session is measured, so you can see where the time goes and whethe
   | `blockers` | what stopped implementers, and the triage class (A, B or C; empty when the logs don't say) |
   | `findings` | per PR and round: reviewer, rule or judgement, and what happened to it |
 
-  They are views over four tables (`runs`, `commands`, `blockers`, `findings`, see `metrics/schema.sql`), so any SQL client works too. Times are measured. The kind of a command and of a blocker is recognised from its wording: treat those two as a good estimate.
-- **Privacy:** only numbers, ids, times and categories are stored: Jira keys, PR numbers, commit hashes, the project folder's name. No prompts, code, commands or tool output, and nothing from sessions without a factory agent.
-- **If the database is down** when a session ends, nothing is lost: the numbers wait in `~/.claude/tessera-metrics/sessions/`, and the next session's end loads them. `collect.log` next to it says what the last run did.
+  They are views over four tables (`runs`, `commands`, `blockers`, `findings`), so any SQL client works too.
 - **Several machines, one database:** put `TESSERA_DB_URL=postgres://user:password@host:5432/db?sslmode=require` (Postgres 16 or newer) into `~/.claude/tessera-metrics/db.env` on each machine before the setup. The local container isn't used then.
-- **Stop the database:** `node ~/.claude/metrics/metrics.mjs down` keeps the data. The next session's end starts it again. Its password and port (`TESSERA_DB_PASSWORD`, `TESSERA_DB_PORT`) are in `db.env`.
+- **Stop it:** `node ~/.claude/metrics/metrics.mjs down` keeps the data, `up` starts it again. Its password and port (`TESSERA_DB_PASSWORD`, `TESSERA_DB_PORT`) are in `db.env`.
 
 ---
 
@@ -386,7 +385,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 - **GitHub:** `/github-setup` → gh login, remote, a `develop` branch, labels, Actions on, the `FACTORY_GATE_TOKEN` secret (a fine-grained PAT with Contents + Pull requests read/write), a CI workflow on `pull_request`, and the merge gate workflow on the default branch *and* `develop` (you merge those PRs yourself).
 - **Repo:** `.gitignore` ignores `.claude/worktrees/`, and `.worktreeinclude` lists `.env`.
 - **Everything at once:** `/setup-factory` checks the machine and the project, installs what it can without asking (through the **installer** agent: Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin; plus the repo files), runs `jira-setup` and `github-setup`, and lists the steps only you can do. `/setup-factory check` only reports.
-- **Run metrics:** every factory session is measured when it ends: lead time, blockers, review rounds, rework and where agents spend their time. `/setup-factory` adds the hook and a Postgres database in Docker. No prompts or code are stored.
+- **Metrics database:** `/setup-factory` starts a Postgres database in Docker for the run metrics: lead time, blockers, review rounds, rework and where agents spend their time. Required.
 - **Existing UI, no design files:** `/design-baseline` documents it as it is.
 - **Optional, agent panel:** `/setup-factory panel` installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. `/agent-panel` shows or hides it. Tessera works the same without it. Not tested on Windows.
 

@@ -108,7 +108,7 @@ const expected = [
     "ticket-writer", "installer", "factory"].map((a) => `agents/${a}.md`),
   ...["branches", "design-format", "human-review", "intent-format", "spec-format", "ticket-format", "relay", "installs"].map((r) => `references/${r}.md`),
   "hooks/agent-guard.mjs",
-  "metrics/metrics.mjs", "metrics/read-session-logs.mjs", "metrics/schema.sql", "metrics/compose.yaml",
+  "metrics/metrics.mjs", "metrics/schema.sql", "metrics/compose.yaml",
 ];
 const missing = expected.filter((f) => !existsSync(join(CLAUDE, f)));
 if (missing.length) add("MISSING", "factory-files", `${missing.length} missing: ${missing.join(", ")}`, "you: copy these files back from your factory source into " + CLAUDE);
@@ -130,7 +130,7 @@ const hookPath = join(CLAUDE, "hooks", "agent-guard.mjs").replace(/\\/g, "/");
 if (badHooks.length) add("MISSING", "agent-hooks", `hook path not found: ${badHooks.join("; ")}`, `auto: in each listed agent, replace the hook path with ${hookPath}`);
 else add("OK", "agent-hooks", "every agent's guard hook resolves");
 
-// Run metrics: required, every factory session is measured
+// Metrics database: required
 const mt = run(`node "${join(CLAUDE, "metrics", "metrics.mjs")}" check`);
 const [mtStatus, mtDetail, mtFix] = mt.out.split("\n").pop().split("\t");
 if (mtStatus === "OK" || mtStatus === "MISSING") add(mtStatus, "metrics", mtDetail, mtFix || "");
