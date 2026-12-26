@@ -1,0 +1,41 @@
+{
+  "name": "agent-panel",
+  "version": "0.2.1",
+  "description": "Side panel of running subagents with costumed Claude dolls, live status, context, cost and usage limits (/agent-panel).",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "autoOpen": {
+      "type": "boolean",
+      "title": "Open the panel by itself",
+      "description": "Opens once per session, when the first subagent starts",
+      "default": true
+    },
+    "animate": {
+      "type": "boolean",
+      "title": "Animate the dolls",
+      "description": "Running agents' dolls walk and their spinner turns",
+      "default": true
+    },
+    "density": {
+      "type": "string",
+      "title": "Row size",
+      "description": "auto drops the dolls when the agents would not fit the panel; full always draws them; compact never does",
+      "default": "auto",
+      "options": [
+        "auto",
+        "full",
+        "compact"
+      ]
+    },
+    "dollSize": {
+      "type": "string",
+      "title": "Doll size",
+      "description": "small is 4 rows tall, large 6 with more detail",
+      "default": "small",
+      "options": [
+        "small",
+        "large"
+      ]
+    }
+  }
+}

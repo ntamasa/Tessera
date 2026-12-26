@@ -298,7 +298,9 @@
   <li><b>GitHub:</b> <code>/github-setup</code> → gh login, remote, a <code>develop</code> branch, labels, Actions on, the <code>FACTORY_GATE_TOKEN</code> secret (a fine-grained PAT with Contents + Pull requests read/write), a CI workflow on <code>pull_request</code>, and the merge gate workflow on the default branch <i>and</i> <code>develop</code> (you merge those PRs yourself).</li>
   <li><b>Repo:</b> <code>.gitignore</code> ignores <code>.claude/worktrees/</code>, and <code>.worktreeinclude</code> lists <code>.env</code>.</li>
   <li><b>Everything at once:</b> <code>/setup-factory</code> checks the machine and the project, installs what it can without asking (through the <b>installer</b> agent: Playwright + Chromium, <code>designmd</code>, the ui-ux-pro-max plugin; plus the repo files), runs <code>jira-setup</code> and <code>github-setup</code>, and lists the steps only you can do. <code>/setup-factory check</code> only reports.</li>
+  <li><b>Run metrics:</b> <code>/setup-factory</code> adds the hooks that measure every agent run, and a Postgres database in Docker that keeps the numbers. Required, see section 8.</li>
   <li><b>Existing UI, no design files:</b> <code>/design-baseline</code> documents it as it is.</li>
+  <li><b>Optional, agent panel:</b> <code>/setup-factory panel</code> installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. <code>/agent-panel</code> shows or hides it. Tessera works the same without it. Not tested on Windows. See section 9.</li>
 </ul>
 <h3>Your role (the human)</h3>
 <ul>
@@ -314,7 +316,7 @@
 <table class="cmd">
   <tr><td style="width:44%"><code>claude --agent factory</code>, then "…"</td><td class="n">start a feature or bug, run it all</td></tr>
   <tr><td>factory session: <code>continue</code>, path, key or <code>status</code></td><td class="n">where things stand, continue one</td></tr>
-  <tr><td><code>/setup-factory [check]</code></td><td class="n">set up or check Tessera</td></tr>
+  <tr><td><code>/setup-factory [check | panel]</code></td><td class="n">set up or check Tessera, or its optional agent panel</td></tr>
   <tr><td><code>/intent "…"</code></td><td class="n">start step by step</td></tr>
   <tr><td><code>/intent-revise &lt;path&gt; "…"</code></td><td class="n">change an intent</td></tr>
   <tr><td><code>/to-design [intent]</code></td><td class="n">design the UI</td></tr>
@@ -324,6 +326,7 @@
   <tr><td><code>/to-pr [keys | --final EPIC]</code></td><td class="n">open PRs</td></tr>
   <tr><td><code>/to-review [PRs]</code></td><td class="n">review open factory PRs</td></tr>
   <tr><td><code>/planning-cleanup &lt;PR&gt;</code></td><td class="n">finish a final PR by hand</td></tr>
+  <tr><td><code>node ~/.claude/metrics/metrics.mjs report</code></td><td class="n">see the run metrics</td></tr>
 </table>
 <h3>Labels</h3>
 <table>
@@ -340,6 +343,58 @@
 </ul>
 </div>
 </div>
+</div>
+
+<!-- ============ PAGE 9 ============ -->
+<div class="page">
+<h2>8 · Run metrics</h2>
+<p>Every factory run is measured, so you can see where the time goes and whether a change to Tessera made it faster. Claude Code hooks record each agent when it starts, runs a command and ends, and store it in a Postgres database in a container. No agent writes metrics, a hook takes about a tenth of a second, and an error in one can't stop a run.</p>
+<h3>What is recorded</h3>
+<table>
+  <tr><th style="width:16%">Table</th><th>One row is</th><th>With</th></tr>
+  <tr><td><code>runs</code></td><td class="n">one run of one agent</td><td class="n">agent, model, project, epic, story, PR, start, end, result (DONE, BLOCKED, PASS, CHANGES…)</td></tr>
+  <tr><td><code>commands</code></td><td class="n">one command, or one wait for an answer</td><td class="n">kind (unit, e2e, build, Docker, git, waiting, your answers…), start, end, failed or not</td></tr>
+  <tr><td><code>blockers</code></td><td class="n">one reason an implementer stopped</td><td class="n">subtasks, kind of reason, triage class (A, B or C)</td></tr>
+  <tr><td><code>findings</code></td><td class="n">one reviewer finding</td><td class="n">PR, reviewer, rule or judgement, what happened to it</td></tr>
+</table>
+<p>Only numbers, ids, times and categories: no prompts, code, commands or output, and nothing outside the factory's agents. The user and the machine are pseudonyms.</p>
+<h3>When</h3>
+<ul>
+  <li><b>An agent starts:</b> its row is in the database at once, as RUNNING. <b>It ends:</b> its end, result, commands, blockers and findings follow at once.</li>
+  <li><b>The computer turns off or the terminal closes:</b> every finished agent is already stored. The one that was running keeps its start and its commands so far, and becomes INTERRUPTED.</li>
+  <li><b>The database is down:</b> the rows wait in <code>~/.claude/tessera-metrics/sessions/</code>, and the next load picks them up.</li>
+</ul>
+<h3>Reports</h3>
+<p><code>node ~/.claude/metrics/metrics.mjs report</code> shows all of them, <code>report stories --project Brewlog</code> one.</p>
+<table>
+  <tr><th style="width:16%">Report</th><th>Shows</th></tr>
+  <tr><td><code>stories</code></td><td class="n">per story: lead time, minutes of build, tickets, spec and review, implementer runs, blockers, review rounds. Agents running at the same time count once</td></tr>
+  <tr><td><code>epics</code></td><td class="n">rework (share of build, ticket and spec time after a story's first review) and parallelism (1 = one implementer at a time)</td></tr>
+  <tr><td><code>commands</code></td><td class="n">per agent: time in unit tests, e2e, build, Docker, waiting, and so on</td></tr>
+  <tr><td><code>blockers</code></td><td class="n">what stopped implementers, and the triage class (empty when unknown)</td></tr>
+  <tr><td><code>findings</code></td><td class="n">per PR and round: reviewer, rule or judgement, and what happened to it</td></tr>
+</table>
+<p>They are views over the four tables, so any SQL client works too. Times are measured, except for commands sent to the background: only their start is known. The kinds of commands and blockers are recognised from their wording: treat them as a good estimate.</p>
+<h3>Setup</h3>
+<ul>
+  <li><b>Required, part of <code>/setup-factory</code>:</b> the factory doesn't start without it. It needs Docker, asks for a pseudonym, adds the hooks to <code>~/.claude/settings.json</code> and starts the database (localhost:5433 only). By hand: <code>node ~/.claude/metrics/metrics.mjs setup --user user-1</code>. Use the same pseudonym on each of your machines, and never a name or email.</li>
+  <li><b>Several machines, one database:</b> put <code>TESSERA_DB_URL=postgres://user:password@host:5432/db?sslmode=require</code> (Postgres 16 or newer) into <code>~/.claude/tessera-metrics/db.env</code> on each machine before the setup. The local container isn't used then.</li>
+  <li><b>Stop the database:</b> <code>node ~/.claude/metrics/metrics.mjs down</code> keeps the data. The next agent starts it again. Its password and port (<code>TESSERA_DB_PASSWORD</code>, <code>TESSERA_DB_PORT</code>) are in <code>db.env</code>.</li>
+</ul>
+</div>
+
+<!-- ============ PAGE 10 ============ -->
+<div class="page">
+<h2>9 · Optional: agent panel</h2>
+<p>A side panel that shows the session's agents next to the chat: what each one is doing, its model, effort, context, estimated cost and running time, plus your 5-hour and weekly usage limits. Every agent type has its own Claude doll and color. It only displays, and uses no extra tokens: Tessera works the same without it.</p>
+<ul>
+  <li><b>Install:</b> <code>/setup-factory</code> asks once, and installs nothing without your yes. <code>/setup-factory panel</code> brings the question back, and also updates or removes it. Copying <code>optional/</code> during the setup doesn't install it yet. Afterwards run <code>/reload-plugins</code> or restart Claude Code.</li>
+  <li><b>Open:</b> <code>/agent-panel</code> shows or hides it. It opens by itself once per session, when the first agent starts, if the terminal is at least 144 columns wide.</li>
+  <li><b>Keys:</b> <code>Ctrl+X Tab</code> enters the panel, and so does <code>Alt+A</code> if you let the setup add it to <code>~/.claude/keybindings.json</code>. ↑ / ↓ select an agent, Enter folds its last steps out or in, <code>Open</code> shows the agent in the main chat, where you can write to it, Esc goes back to the prompt.</li>
+  <li><b>Customize:</b> <code>/config</code> has <code>autoOpen</code>, <code>animate</code>, <code>density</code> and <code>dollSize</code>. For your own dolls and colors, open <code>~/.claude/optional/agent-panel/docs/doll-picker.html</code> in a browser and save the downloaded file as <code>~/.claude/agent-panel.json</code> (Windows: <code>%USERPROFILE%\.claude\agent-panel.json</code>).</li>
+  <li><b>Remove:</b> <code>/setup-factory panel</code> → Remove, or delete the <code>~/.claude/skills/agent-panel/</code> folder and the <code>alt+a</code> line in <code>~/.claude/keybindings.json</code>.</li>
+  <li><b>Tested</b> only on Linux with Claude Code 2.1.358. Not tested on Windows.</li>
+</ul>
 </div>
 
 <script>
