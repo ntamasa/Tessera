@@ -27,8 +27,9 @@ A **seam** is the public boundary you test at: the interface where you observe b
 
 1. Read the tickets.
 2. Explore the code they touch: stack, existing modules and their public interfaces, the test framework, how tests are run, and existing test conventions.
-3. Run the existing tests once and note any that already fail.
-4. If the tickets don't settle the seams, the boundaries to mock, or the test setup, stop and ask. Don't decide them yourself.
+3. Run the existing tests once and note any that already fail (skip it if the caller already did).
+4. **Which tests to run:** if a ticket has a **Verify** block, run exactly its commands: Slice in the loop, Subtask at the end. Never pick tests yourself. Without a Verify block, run the whole suite in both places.
+5. If the tickets don't settle the seams, the boundaries to mock, or the test setup, stop and ask. Don't decide them yourself.
 
 ## 2. Slice
 
@@ -40,8 +41,8 @@ List the slices in order: one behavior each, written as a test name in the ticke
 
 One slice at a time:
 
-1. **Red:** write one test for the slice at its seam. Run it and check it fails for the expected reason (the missing behavior, not a typo, import error or broken setup).
-2. **Green:** write only enough code to pass it. Run the whole suite: the new test passes and nothing that passed before fails.
+1. **Red:** write one test for the slice at its seam. Run the Slice command and check that the new test fails for the expected reason (the missing behavior, not a typo, import error or broken setup).
+2. **Green:** write only enough code to pass it. Run the Slice command again: the new test passes and nothing that passed before fails.
 3. Report the slice as done in one line, then start the next one.
 
 Each slice is a **tracer bullet**: let what the last cycle taught you shape the next test, and re-order or adjust the remaining slices when needed. If a slice reveals a behavior or a gap the tickets don't cover, stop and ask. Don't decide it yourself, and don't change the tickets.
@@ -61,6 +62,6 @@ Each slice is a **tracer bullet**: let what the last cycle taught you shape the 
 
 ## 4. Finish
 
-Run the whole suite once more. All tests pass, except ones that already failed in step 1.
+Run the Subtask command (without a Verify block, the whole suite). Everything passes, except tests that already failed in step 1. If a test outside the Slice command fails now, fix the code, never that test.
 
 Don't refactor and don't change the tickets. Don't commit, unless the caller gives commit rules (the `implementer` skill commits each red test and each green step): then follow those. Finish by listing the tests written per ticket, marked happy path or negative, any behavior in the tickets left without a happy-path or negative test and why, and any already-failing tests.

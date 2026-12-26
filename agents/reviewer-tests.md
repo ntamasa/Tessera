@@ -27,7 +27,7 @@ Follow the reviewer skill. **Your axis: the tests.** If the tests don't prove wh
 - **Proof:** no tautological assertions (`expect(add(a, b)).toBe(a + b)`), no assertion-free tests, no skipped or focused tests (`.skip`, `.only`, `xit`).
 - **Existing tests:** a test that existed before this PR was weakened, edited or deleted. List each one.
 
-**Run the suite once** with the project's test command (from the tickets' "Done when", CLAUDE.md or README.md) and report any failure (rule). If it can't run in this worktree, say why under `human review: no` and continue reading.
+**Run the suite once** with the project's test command (the Subtask row of the tickets' Verify block, else CLAUDE.md or README.md) and report any failure (rule). If it can't run in this worktree, say why under `human review: no` and continue reading.
 
 **Check red → green:** the implementer marks each subtask's red commit (only the test) with a git note holding the subtask key: `git log --notes=factory-red --format="%h %N%s" <base>..<head>`. For each subtask, its red commit comes before the commit that makes the test pass. A subtask with code but no red commit before it: don't report it (history can't be fixed by a new commit), unless its tests are missing or don't prove the requirement (then a rule finding, under coverage). If no commit has a note (the notes live in the local repo only), skip this check.
 

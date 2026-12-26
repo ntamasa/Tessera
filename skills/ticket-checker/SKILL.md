@@ -29,7 +29,7 @@ Walk through what the implementer would build, step by step:
 4. **Technique:** the block is there wherever the ticket format requires it. A `Sample (<file>)` is in that file word for word (search for it). A `Sample (new)` uses only names that exist in the code or the tickets, and checks what its test case asks.
 5. **No contradiction** between the subtasks, the spec and the code. Look especially at whether an earlier subtask's tests, and the existing ones, stay green after a later subtask's change.
 6. **Nothing forbidden is needed:** no new dependency the tickets don't name, nothing from "Out of scope".
-7. **Verify block,** only if the ticket format asks for one: it's there, its test files and commands exist (or the subtask creates them), no clearly affected test is missing, and the story's last subtask also has the command for the end of the story.
+7. **Verify block:** it's there with its rows, its test files and commands exist (or the subtask creates them; check scripts in package.json or the like), and no clearly affected test is missing (search for tests that use the changed files). No whole suite in the Slice row if single files can be run. Only the story's last subtask has the Story row.
 
 ## Rules
 

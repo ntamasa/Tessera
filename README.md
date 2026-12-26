@@ -108,7 +108,7 @@ flowchart TB
 ### How to read it
 
 - **Happy path:** intent → design → spec → tickets → implement → PR → review → gate merges into the epic branch. When every story of the epic is merged, the epic goes through one final PR into `develop`. The factory agent runs the plan row without stopping; run by hand, each skill asks *Start / Later* for the next one.
-- **Build:** `to-implement` starts one implementer per ready story, all in parallel, each in its own worktree. Each one reports back **DONE** (pushed, on to `to-pr`) or **BLOCKED**.
+- **Build:** `to-implement` starts one implementer per ready story, all in parallel, each in its own worktree. It runs exactly the commands in each ticket's **Verify** block: the affected tests per slice, the whole suite, lint and build at the end of each subtask, every e2e test at the end of the story. Each one reports back **DONE** (all green, pushed, on to `to-pr`) or **BLOCKED**.
 - **Build loop:** `to-implement` hands a **BLOCKED** report to `spec-triage`, which classifies it from the evidence: **A·B** (spec gap or ambiguity) → `to-spec`, then `to-tickets`; **C** (spec clear, the ticket didn't carry it) → `to-tickets` only. Then the implementer resumes on the same branch.
 - **Review loop:** a blocking finding or a red CI goes to `review-triage`: **D** (design wrong) → `to-design`, **S** (spec wrong) → `to-spec`, **F** (code wrong) → `to-tickets`. Each ends in `to-tickets`. **X** (reviewer wrong) is dismissed; **J** (judgement call) is fixed or kept, as triage decides. The fix is built as a new `Fix:` subtask (or `Change:` story), then *every* reviewer runs again.
 - **Merge:** reviewers only post verdict comments. The merge gate (a GitHub Action) reads them and merges once all passed on the same head and CI is green, waiting for you only if the PR needs human review. Each merge sends Tessera back to `to-implement` for the stories that were waiting.
@@ -162,7 +162,7 @@ sequenceDiagram
   TI->>J: story → In Progress
   TI->>I: start agent ×N (story, branch, base)
   I->>J: read tickets (read-only)
-  I->>I: per slice: red test commit → green code commit
+  I->>I: per slice: red test commit → green code commit (affected tests)
   rect rgb(255, 241, 242)
     Note over You,G: LOOP · BLOCKED (max 5 per subtask)
     I-->>TI: REPORT: BLOCKED + all open questions
@@ -171,7 +171,7 @@ sequenceDiagram
     P->>J: update tickets (new Change: if Done)
     TI->>I: resume (merge container first)
   end
-  I-->>TI: REPORT: DONE
+  I-->>TI: REPORT: DONE (whole suite + e2e green)
   TI->>J: subtasks Done · story In Review
   TI->>R: push branch · to-pr KEYS
   R->>G: open story PR (factory label, reviewers)
@@ -312,10 +312,10 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 |---|---|---|
 | factory | your session's model | The conductor. Start a session with `claude --agent factory`: runs the plan phase, then the build, and shows only status lines. Its rules are its system prompt, so a long session never loses them. |
 | spec-writer | Opus 5.5 high | Writes or revises the spec and business rules for `to-spec`, grilling you through the relay. |
-| ticket-writer | Opus 5.5 high | Breaks the spec into epic, stories and subtasks, fixes what the ticket-checker finds, and publishes them for `to-tickets`. Reads code, never runs any. |
+| ticket-writer | Opus 5.5 high | Breaks the spec into epic, stories and subtasks, with the exact test commands for each, fixes what the ticket-checker finds, and publishes them for `to-tickets`. Reads code, never runs any. |
 | ticket-checker | Sonnet 5.6 low | Checks the drafts through the implementer's eyes before publishing. Read only. |
 | installer | Haiku 5.5 | Installs or upgrades a tool a step needs (Node.js, Playwright, `designmd`…) and answers in one line, so installs stay out of your session. |
-| implementer | Haiku 5.5 | Builds the subtasks of one story with the `tdd` skill: red test commit, green code commit, whole suite green. Checks every subtask before coding and reports all open questions at once. |
+| implementer | Haiku 5.5 | Builds the subtasks of one story with the `tdd` skill: red test commit, green code commit. Whole suite green after every subtask, e2e green at the end of the story. Checks every subtask before coding and reports all open questions at once. |
 | reviewer-code | Sonnet 5.5 | Documented standards, fit with the spec's technical design, error handling. Fowler code smells as judgement findings. |
 | reviewer-spec | Sonnet 5.5 | Does the code do what the requirements and business rules say? Checks for missing, wrong and scope-creep behavior. |
 | reviewer-tests | Sonnet 5.5 | Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite and checks red before green. |

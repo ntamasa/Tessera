@@ -31,7 +31,7 @@ First read `~/.claude/references/ticket-format.md` and `~/.claude/references/spe
    - **Review fixes (`caller` is `review-triage`):** the same rule. On a story PR the story is in review and its subtasks are Done: every fix is a new subtask `Fix: <what>` under the story. On a feature's final PR the stories are Done: every fix is a new story `Change: <what>` under the epic, as above. Either way it's drafted like any subtask or story, its tests and "Done when" making true what the change note says, with the source it must follow quoted.
    - **Called by a triage skill:** end the overview with one line per changed or new issue, for its result: `<KEY>  updated in place` or `<KEY>  new  "<summary>"  (blocked by <KEY>)`.
 3. Read the spec (its Objective gives the stories' business wording), design-changes.md and the screen specs of the screens the requirements name.
-4. Check the spec against the codebase: paths it says to modify exist, paths it says to create don't, and the patterns and test setup it names are there. Find the commands that run the tests, for "Done when".
+4. Check the spec against the codebase: paths it says to modify exist, paths it says to create don't, and the patterns and test setup it names are there. Find the commands for the Verify block (single test files, whole suite, lint, build, stack, e2e) in CLAUDE.md, README.md and the project's scripts. If one can't be found there, ask for it.
 5. **Bug spec:** ask, header "Epic", options "No epic" and "Under an epic": "Q1/1: Should this bug go under an existing epic? If so, answer with its key." Under an epic without a key: ask for it.
 
 ## 2. Break down
@@ -48,7 +48,7 @@ The user doesn't review the breakdown: go straight on to the drafts.
 
 ## 3. Write the drafts
 
-Write the story, bug and subtask drafts and `tickets.json` next to the spec, in the formats of the ticket reference and the jira skill, with `storyPoints` on every story and `"maxStoryPoints": 3` at the top. Drafts hold only new text. Everything from the spec is pulled in by heading. Then run `publish tickets.json --dry-run` (in update mode after `sync-done`, so Done issues show as skipped):
+Write the story, bug and subtask drafts and `tickets.json` next to the spec, in the formats of the ticket reference and the jira skill, with `storyPoints` on every story and `"maxStoryPoints": 3` at the top. For every subtask, search the code for the existing tests its change can affect (tests of the changed files and of what uses them) and list them in its Verify block. The story's last subtask also gets the Story row: when you add a subtask at the end of a story, it moves there. Drafts hold only new text. Everything from the spec is pulled in by heading. Then run `publish tickets.json --dry-run` (in update mode after `sync-done`, so Done issues show as skipped):
 
 - **Invalid manifest:** fix it and run again.
 - **A description over the size limit:** split it as the ticket reference describes and run again.
