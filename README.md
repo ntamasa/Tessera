@@ -52,17 +52,6 @@ Tessera installs into your Claude Code user folder, `~/.claude` (Windows: `C:\Us
 
 Then start with `claude --agent factory` and type what you need.
 
-### Optional: agent panel
-
-A side panel that shows the session's agents next to the chat: what each one is doing, its model, effort, context, estimated cost and running time, plus your 5-hour and weekly usage limits. Every agent type has its own Claude doll and color. It only displays, and uses no extra tokens: Tessera works the same without it.
-
-- **Install:** `/setup-factory` asks once, and installs nothing without your yes. `/setup-factory panel` brings the question back, and also updates or removes it. Copying `optional/` in step 2 doesn't install it yet. Afterwards run `/reload-plugins` or restart Claude Code.
-- **Open:** `/agent-panel` shows or hides it. It opens by itself once per session, when the first agent starts, if the terminal is at least 144 columns wide.
-- **Keys:** `Ctrl+X Tab` enters the panel, and so does `Alt+A` if you let the setup add it to `~/.claude/keybindings.json`. ↑ / ↓ select an agent, Enter folds its last steps out or in, `Open` shows the agent in the main chat, where you can write to it, Esc goes back to the prompt.
-- **Customize:** `/config` has `autoOpen`, `animate`, `density` and `dollSize`. For your own dolls and colors, open `~/.claude/optional/agent-panel/docs/doll-picker.html` in a browser and save the downloaded file as `~/.claude/agent-panel.json` (Windows: `%USERPROFILE%\.claude\agent-panel.json`).
-- **Remove:** `/setup-factory panel` → Remove, or delete the `~/.claude/skills/agent-panel/` folder and the `alt+a` line in `~/.claude/keybindings.json`.
-- **Tested** only on Linux with Claude Code 2.1.358. Not tested on Windows.
-
 ---
 
 ## 1 · The Tessera loop
@@ -367,7 +356,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 - **Everything at once:** `/setup-factory` checks the machine and the project, installs what it can without asking (through the **installer** agent: Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin; plus the repo files), runs `jira-setup` and `github-setup`, and lists the steps only you can do. `/setup-factory check` only reports.
 - **Metrics database:** `/setup-factory` starts a Postgres database in Docker for the run metrics: lead time, blockers, review rounds, rework and where agents spend their time. Required, see section 8.
 - **Existing UI, no design files:** `/design-baseline` documents it as it is.
-- **Optional, agent panel:** `/setup-factory panel` installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. `/agent-panel` shows or hides it. Tessera works the same without it. Not tested on Windows.
+- **Optional, agent panel:** `/setup-factory panel` installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. `/agent-panel` shows or hides it. Tessera works the same without it. Not tested on Windows. See section 9.
 
 ### Your role (the human)
 
@@ -435,3 +424,16 @@ A Postgres database in a container for the factory's run metrics, with reports t
 | `findings` | per PR and round: reviewer, rule or judgement, and what happened to it |
 
 They are views over four tables (`runs`, `commands`, `blockers`, `findings`), so any SQL client works too.
+
+---
+
+## 9 · Optional: agent panel
+
+A side panel that shows the session's agents next to the chat: what each one is doing, its model, effort, context, estimated cost and running time, plus your 5-hour and weekly usage limits. Every agent type has its own Claude doll and color. It only displays, and uses no extra tokens: Tessera works the same without it.
+
+- **Install:** `/setup-factory` asks once, and installs nothing without your yes. `/setup-factory panel` brings the question back, and also updates or removes it. Copying `optional/` during the setup doesn't install it yet. Afterwards run `/reload-plugins` or restart Claude Code.
+- **Open:** `/agent-panel` shows or hides it. It opens by itself once per session, when the first agent starts, if the terminal is at least 144 columns wide.
+- **Keys:** `Ctrl+X Tab` enters the panel, and so does `Alt+A` if you let the setup add it to `~/.claude/keybindings.json`. ↑ / ↓ select an agent, Enter folds its last steps out or in, `Open` shows the agent in the main chat, where you can write to it, Esc goes back to the prompt.
+- **Customize:** `/config` has `autoOpen`, `animate`, `density` and `dollSize`. For your own dolls and colors, open `~/.claude/optional/agent-panel/docs/doll-picker.html` in a browser and save the downloaded file as `~/.claude/agent-panel.json` (Windows: `%USERPROFILE%\.claude\agent-panel.json`).
+- **Remove:** `/setup-factory panel` → Remove, or delete the `~/.claude/skills/agent-panel/` folder and the `alt+a` line in `~/.claude/keybindings.json`.
+- **Tested** only on Linux with Claude Code 2.1.358. Not tested on Windows.

@@ -300,7 +300,7 @@
   <li><b>Everything at once:</b> <code>/setup-factory</code> checks the machine and the project, installs what it can without asking (through the <b>installer</b> agent: Playwright + Chromium, <code>designmd</code>, the ui-ux-pro-max plugin; plus the repo files), runs <code>jira-setup</code> and <code>github-setup</code>, and lists the steps only you can do. <code>/setup-factory check</code> only reports.</li>
   <li><b>Metrics database:</b> <code>/setup-factory</code> starts a Postgres database in Docker for the run metrics: lead time, blockers, review rounds, rework and where agents spend their time. Required, see section 8.</li>
   <li><b>Existing UI, no design files:</b> <code>/design-baseline</code> documents it as it is.</li>
-  <li><b>Optional, agent panel:</b> <code>/setup-factory panel</code> installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. <code>/agent-panel</code> shows or hides it. Tessera works the same without it. Not tested on Windows.</li>
+  <li><b>Optional, agent panel:</b> <code>/setup-factory panel</code> installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. <code>/agent-panel</code> shows or hides it. Tessera works the same without it. Not tested on Windows. See section 9.</li>
 </ul>
 <h3>Your role (the human)</h3>
 <ul>
@@ -367,6 +367,20 @@
   <tr><td><code>findings</code></td><td class="n">per PR and round: reviewer, rule or judgement, and what happened to it</td></tr>
 </table>
 <p>They are views over four tables (<code>runs</code>, <code>commands</code>, <code>blockers</code>, <code>findings</code>), so any SQL client works too.</p>
+</div>
+
+<!-- ============ PAGE 10 ============ -->
+<div class="page">
+<h2>9 · Optional: agent panel</h2>
+<p>A side panel that shows the session's agents next to the chat: what each one is doing, its model, effort, context, estimated cost and running time, plus your 5-hour and weekly usage limits. Every agent type has its own Claude doll and color. It only displays, and uses no extra tokens: Tessera works the same without it.</p>
+<ul>
+  <li><b>Install:</b> <code>/setup-factory</code> asks once, and installs nothing without your yes. <code>/setup-factory panel</code> brings the question back, and also updates or removes it. Copying <code>optional/</code> during the setup doesn't install it yet. Afterwards run <code>/reload-plugins</code> or restart Claude Code.</li>
+  <li><b>Open:</b> <code>/agent-panel</code> shows or hides it. It opens by itself once per session, when the first agent starts, if the terminal is at least 144 columns wide.</li>
+  <li><b>Keys:</b> <code>Ctrl+X Tab</code> enters the panel, and so does <code>Alt+A</code> if you let the setup add it to <code>~/.claude/keybindings.json</code>. ↑ / ↓ select an agent, Enter folds its last steps out or in, <code>Open</code> shows the agent in the main chat, where you can write to it, Esc goes back to the prompt.</li>
+  <li><b>Customize:</b> <code>/config</code> has <code>autoOpen</code>, <code>animate</code>, <code>density</code> and <code>dollSize</code>. For your own dolls and colors, open <code>~/.claude/optional/agent-panel/docs/doll-picker.html</code> in a browser and save the downloaded file as <code>~/.claude/agent-panel.json</code> (Windows: <code>%USERPROFILE%\.claude\agent-panel.json</code>).</li>
+  <li><b>Remove:</b> <code>/setup-factory panel</code> → Remove, or delete the <code>~/.claude/skills/agent-panel/</code> folder and the <code>alt+a</code> line in <code>~/.claude/keybindings.json</code>.</li>
+  <li><b>Tested</b> only on Linux with Claude Code 2.1.358. Not tested on Windows.</li>
+</ul>
 </div>
 
 <script>
