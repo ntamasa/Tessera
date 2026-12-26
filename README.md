@@ -39,11 +39,11 @@ Tessera is a set of Claude Code **skills** and **subagents** in `~/.claude`. You
 Tessera installs into your Claude Code user folder, `~/.claude` (Windows: `C:\Users\<you>\.claude`), so it works in every project.
 
 1. **Prerequisites:** [Claude Code](https://claude.com/claude-code), logged in with a claude.ai account (`/login`; the design reviews need it), and git. Everything else (Node.js, GitHub CLI, Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin) `/setup-factory` installs or tells you how to.
-2. **Copy the files** of this repository into `~/.claude`, keeping the folders: `agents/`, `hooks/`, `references/`, `skills/`, `docs/` and `optional/`. Files with the same name are replaced, everything else in `~/.claude` stays.
+2. **Copy the files** of this repository into `~/.claude`, keeping the folders: `agents/`, `hooks/`, `references/`, `skills/`, `docs/`, `optional/` and `metrics/`. Files with the same name are replaced, everything else in `~/.claude` stays.
 
    ```sh
    git clone https://github.com/ntamasa/Tessera.git
-   cp -r Tessera/agents Tessera/hooks Tessera/references Tessera/skills Tessera/docs Tessera/optional ~/.claude/
+   cp -r Tessera/agents Tessera/hooks Tessera/references Tessera/skills Tessera/docs Tessera/optional Tessera/metrics ~/.claude/
    ```
 
 3. **CLAUDE.md:** paste the content of this repository's `CLAUDE.md` into your own `~/.claude/CLAUDE.md` (create it if you have none). It holds the rules every session follows, such as the commit format in `references/commits.md`.
@@ -62,6 +62,34 @@ A side panel that shows the session's agents next to the chat: what each one is 
 - **Customize:** `/config` has `autoOpen`, `animate`, `density` and `dollSize`. For your own dolls and colors, open `~/.claude/optional/agent-panel/docs/doll-picker.html` in a browser and save the downloaded file as `~/.claude/agent-panel.json` (Windows: `%USERPROFILE%\.claude\agent-panel.json`).
 - **Remove:** `/setup-factory panel` → Remove, or delete the `~/.claude/skills/agent-panel/` folder and the `alt+a` line in `~/.claude/keybindings.json`.
 - **Tested** only on Linux with Claude Code 2.1.358. Not tested on Windows.
+
+### Optional: run metrics
+
+Shows where the factory's time goes, and whether a change made it faster. A script reads Claude Code's session logs after a run, writes them as JSONL and loads them into a Postgres database in a container. No agent writes metrics and the factory never calls the script, so it can't slow down or stop a run. It needs Node.js, and Docker for the database.
+
+```sh
+cd ~/.claude/metrics
+node metrics.mjs init --user user-1   # once per machine
+node metrics.mjs up                   # start the database (localhost:5433), creates its password
+node metrics.mjs collect              # logs -> JSONL -> database, after a factory run
+node metrics.mjs report               # all reports, or: report stories --project Brewlog
+```
+
+- **Collect at least once a month:** Claude Code deletes session logs after 30 days by default. The JSONL files in `~/.claude/tessera-metrics/export/` are the lasting source, and the database can be rebuilt from them. Running `collect` again never duplicates a row.
+- **Without a database** `collect` still writes the JSONL and says that it wasn't loaded. Run `load` later.
+- **Privacy:** only numbers, ids, times and categories are exported: Jira keys, PR numbers, commit hashes, the project folder's name. No prompts, code, commands or tool output. Only sessions that ran a factory agent are exported. `--user` is a pseudonym: use the same one on each of your machines, and never a name or email.
+- **Several machines:** copy the other machine's `export/` folder over and run `load <folder>`. Or give every machine the same database: `METRICS_DATABASE_URL=postgres://user:password@host:5432/db?sslmode=require` (Postgres 16 or newer) replaces the local one for `load`, `collect` and `report`. Set it in the shell, never in a repository.
+- **Stop:** `node metrics.mjs down` keeps the data. The password and port are in `~/.claude/tessera-metrics/db.env`.
+
+| Report | Shows |
+|---|---|
+| `stories` | per story: lead time, minutes of build, tickets, spec and review, implementer runs, blockers, review rounds. Agents running at the same time count once |
+| `epics` | rework (share of build, ticket and spec time after a story's first review) and parallelism (1 = one implementer at a time) |
+| `commands` | per agent: time in unit tests, e2e, build, Docker, waiting, and so on |
+| `blockers` | what stopped implementers, and the triage class (A, B or C; empty when the logs don't say) |
+| `findings` | per PR and round: reviewer, rule or judgement, and what happened to it |
+
+The reports are views over four tables (`runs`, `commands`, `blockers`, `findings`, see `metrics/schema.sql`), so any SQL client works too. The times are measured from the logs, but the kind of a command and of a blocker is recognised from its wording: treat those two as a good estimate.
 
 ---
 
@@ -367,6 +395,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 - **Everything at once:** `/setup-factory` checks the machine and the project, installs what it can without asking (through the **installer** agent: Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin; plus the repo files), runs `jira-setup` and `github-setup`, and lists the steps only you can do. `/setup-factory check` only reports.
 - **Existing UI, no design files:** `/design-baseline` documents it as it is.
 - **Optional, agent panel:** `/setup-factory panel` installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. `/agent-panel` shows or hides it. Tessera works the same without it. Not tested on Windows.
+- **Optional, run metrics:** `~/.claude/metrics/metrics.mjs` turns the session logs of past runs into a Postgres database: lead time, blockers, review rounds, rework and where agents spend their time. You run it by hand. No prompts or code are stored.
 
 ### Your role (the human)
 
@@ -392,6 +421,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 | `/to-pr [keys \| --final EPIC]` | open PRs |
 | `/to-review [PRs]` | review open factory PRs |
 | `/planning-cleanup <PR>` | finish a final PR by hand |
+| `node ~/.claude/metrics/metrics.mjs collect`, then `report` | measure past runs |
 
 ### Labels
 
