@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commandKind, parseDecisions, parseImplementerReport, parseReviewReport, triageClass } from "./parse.mjs";
+import { commandKind, parseCheckerReport, parseDecisions, parseImplementerReport, parseReviewReport, parseTicketsDone, triageClass } from "./parse.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./metrics.mjs", import.meta.url));
 const HOOK = fileURLToPath(new URL("./record.mjs", import.meta.url));
@@ -124,6 +124,25 @@ test("a story: every run is stored as it happens, and nothing private", (t) => {
   assert.ok(!/SECRET|npm test|class C|metrics-test/.test(text()), "no prompt, path, command or report text");
 });
 
+test("the ticket check: counted on publishing, tied to the new epic, no text stored", (t) => {
+  const { agent, text, get } = machine(t);
+  const report = "CHECKER REPORT\nverdict: GAPS\nround:   1\nchecked: S1.1\ngaps:\n  1. drafts: S1.1\n     question: SECRET?";
+  assert.equal(parseCheckerReport(report).verdict, "GAPS");
+  assert.equal(parseTicketsDone("no block"), null);
+  assert.equal(parseTicketsDone('```relay\n{ "done": { "key": "SHOP-1", "checker": { "rounds": 0, "failed": false } } }\n```').checker, null);
+  assert.equal(parseImplementerReport("status: BLOCKED\nblockers:\n  1. subtasks: SHOP-3\n     trigger: the test-lock hook blocks me, my red test is wrong").blockers[0].trigger, "own_test");
+  const w = agent("w1", "ticket-writer"), c = agent("c1", "ticket-checker");
+  w.start(); w.given("spec: spec.md\ncaller: spec-triage");
+  w.stop('```relay\n{ "request": { "agent": "ticket-checker", "prompt": "SECRET" } }\n```');
+  c.start(); c.given("spec: spec.md\ndrafts: S1.1"); c.stop(report);
+  w.start();
+  w.stop('SECRET\n```relay\n{ "say": "SECRET", "done": { "key": "SHOP-1", "checker": { "rounds": 1, "gaps": 3, "fixed": 2, "dismissed": 1, "unverified": 0, "failed": false } } }\n```');
+  assert.deepEqual([get("agent:c1").result, get("agent:c1").epic, get("agent:c1").caller], ["GAPS", "SHOP-1", "spec-triage"]);
+  const k = get("agent:w1:check");
+  assert.deepEqual([k.table, k.run_id, k.rounds, k.gaps, k.fixed, k.dismissed, k.failed], ["ticket_checks", "agent:w1", 1, 3, 2, 1, false]);
+  assert.ok(!/SECRET/.test(text()));
+});
+
 test("an interrupted agent keeps its start and its commands", (t) => {
   const { sessions, hook, agent, get } = machine(t);
   const i1 = agent("i1", "implementer");
@@ -221,6 +240,20 @@ test("loading twice adds nothing, two machines fit together, overlaps count once
   live([start, { table: "runs", id: "agent:x", story: "SHOP-9" }, { table: "runs", id: "agent:x", ended_at: at(110), result: "DONE" }]);
   assert.equal(sql("select result, story from runs where id = 'agent:x'"), "DONE|SHOP-9");
   assert.equal(sql("select epic, build_min from story_metrics where story = 'SHOP-9'"), "|10.0");
+
+  // The ticket check: a checked story next to the one before it, and a cause corrected by hand that a new load keeps.
+  const later = (id, agent_type, from, to, x) => ({ ...start, id, agent_type, epic: "SHOP-8", started_at: at(from), ended_at: at(to), result: "DONE", ...x });
+  const checked = [later("agent:w", "ticket-writer", 200, 210), later("agent:c", "ticket-checker", 203, 205), later("agent:i", "implementer", 220, 230, { story: "SHOP-20" }), later("agent:j", "implementer", 236, 240, { story: "SHOP-20" }),
+    { table: "ticket_checks", id: "agent:w:check", run_id: "agent:w", rounds: 1, gaps: 4, fixed: 3, dismissed: 1, unverified: 0, failed: false },
+    { table: "blockers", id: "agent:i:b1", run_id: "agent:i", subtasks: ["SHOP-21"], trigger: "missing_detail" }];
+  live(checked);
+  assert.equal(sql("select stories, blockers, ticket_gaps, gaps_per_story from ticket_gap_metrics where checked"), "1|1|1|1.00");
+  assert.equal(sql("select checks, gaps, dismissed_pct, checker_min, gap_loop_min from ticket_check_metrics where epic = 'SHOP-8'"), "1|4|25.0|2.0|6.0");
+  assert.equal(sql("select distinct cause from blocker_metrics where trigger = 'faulty_test'"), "other");
+  sql("update blockers set cause = 'ticket_gap' where trigger = 'faulty_test'");
+  live(checked);
+  assert.equal(sql("select distinct cause from blocker_metrics where trigger = 'faulty_test'"), "ticket_gap");
+  assert.match(run(["report", "gaps", "checks"]).stdout, /SHOP-8/);
   compose("stop");
   ok(run(["load"])); // starts a stopped database by itself
   assert.notEqual(run(["report", "--project", "x' or 1=1"]).status, 0);

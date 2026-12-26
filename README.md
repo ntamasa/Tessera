@@ -23,7 +23,7 @@ Tessera is a set of Claude Code **skills** and **subagents** in `~/.claude`. You
 
 | Phase | Runs | Produces | Your part |
 |---|---|---|---|
-| Plan | the **factory** agent runs `intent` → `to-design` (if UI) → `to-spec` → `to-tickets`. Spec and tickets: **spec-writer** / **ticket-writer** agents (Opus 5.5, high) | intent.md, design files, spec.md, business rules, Jira epic / stories / subtasks | Answer the questions. Accept the prototype. |
+| Plan | the **factory** agent runs `intent` → `to-design` (if UI) → `to-spec` → `to-tickets`. Spec and tickets: **spec-writer** / **ticket-writer** agents (Opus 5.5, high), drafts checked by the **ticket-checker** (Sonnet 5.6, low) | intent.md, design files, spec.md, business rules, Jira epic / stories / subtasks | Answer the questions. Accept the prototype. |
 | Build | `to-implement` + one **implementer** agent per story | One branch per story, built test-first: a red test commit, then a green code commit per slice | Answer the open question when a blocker needs a spec change. |
 | Review | `to-pr`, `to-review` + 4–5 **reviewer** agents | PRs, each reviewer's verdict as a PR comment | Answer spec or design questions a finding raises. Review risky (H1–H4) PRs. |
 | Merge | Merge gate (GitHub Action), `planning-cleanup` | Stories merged into the epic branch, then the epic merged into `develop`. Jira set to Done. | Add `human-approved` when asked. Finish stopped PRs. |
@@ -60,7 +60,7 @@ Then start with `claude --agent factory` and type what you need.
 flowchart TB
   subgraph PLAN["PLAN · the factory agent runs this row"]
     direction LR
-    intent["intent · YOU<br/>intent.md"] --> design["to-design · YOU<br/>only if UI changes"] --> spec["to-spec · YOU<br/>spec-writer · Opus"] --> tickets["to-tickets<br/>ticket-writer · Opus"]
+    intent["intent · YOU<br/>intent.md"] --> design["to-design · YOU<br/>only if UI changes"] --> spec["to-spec · YOU<br/>spec-writer · Opus"] --> tickets["to-tickets<br/>ticket-writer · Opus<br/>ticket-checker · Sonnet"]
     intent -. "no UI → straight to spec" .-> spec
   end
   subgraph BUILD
@@ -122,7 +122,7 @@ flowchart TB
 | In the factory session you type "…", or you run `/intent "…"` | Grilling on the business reason, scope, constraints and success criteria → `intent.md`. It judges whether the UI changes and goes on to `to-design` or `to-spec` (`/intent` asks Start or Later first). If unsure, it asks you. | Never changed automatically: if it's wrong later, you run `intent-revise` |
 | Intent changes the UI | `to-design`: grill → design screens → publish an HTML prototype → you accept → screenshots + `design-changes.md` → commit on `plan/<feature>`. | No design files yet → `design-baseline` documents the current UI first |
 | Design accepted, or no UI | `to-spec` relays for its **spec-writer** agent (Opus 5.5, high): it reads the codebase, grills business gaps and technical decisions → `spec.md` (B#, R#, technical design) + `docs/business-rules.md` → commit. A decision that changes the UI **pauses** it: `to-design` runs to the end (you accept, it commits), then the spec continues. | Never runs alongside `to-design` |
-| Spec written | `to-tickets` checks Jira; its **ticket-writer** agent (Opus 5.5, high) writes epic, stories (max 3 points), subtasks → Jira. Renames `plan/` to `epic/<KEY>-…` (or `bug/…`) and pushes it. | Gap in the spec → offers `to-spec` with the change request |
+| Spec written | `to-tickets` checks Jira; its **ticket-writer** agent (Opus 5.5, high) drafts epic, stories (max 3 points) and subtasks → the **ticket-checker** (Sonnet 5.6, low) looks for gaps → the same ticket-writer fixes them (max 2 rounds) → Jira. Renames `plan/` to `epic/<KEY>-…` (or `bug/…`) and pushes it. | Gap in the spec → offers `to-spec` with the change request |
 | Tickets published | `to-implement`: one Haiku **implementer** per *ready* story, all in parallel, each in its own worktree. Story → In Progress. | Ready = every blocking story is Done |
 | Implementer reports **DONE** | Subtasks → Done, branch pushed, story → In Review → `to-pr` opens the story PR → `to-review`. | Bug: final PR straight to `develop` |
 | Implementer reports **BLOCKED** | Loop count +1 (Jira label `factory-loops-n`) → `spec-triage` → A/B: `to-spec` revise → `to-tickets` update; C: `to-tickets` only → implementer resumes. | > 5 loops on a subtask → `factory-stopped` |
@@ -312,26 +312,27 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 |---|---|---|
 | factory | your session's model | The conductor. Start a session with `claude --agent factory`: runs the plan phase, then the build, and shows only status lines. Its rules are its system prompt, so a long session never loses them. |
 | spec-writer | Opus 5.5 high | Writes or revises the spec and business rules for `to-spec`, grilling you through the relay. |
-| ticket-writer | Opus 5.5 high | Breaks the spec into epic, stories and subtasks and publishes them for `to-tickets`. |
+| ticket-writer | Opus 5.5 high | Breaks the spec into epic, stories and subtasks, fixes what the ticket-checker finds, and publishes them for `to-tickets`. Reads code, never runs any. |
+| ticket-checker | Sonnet 5.6 low | Checks the drafts through the implementer's eyes before publishing. Read only. |
 | installer | Haiku 5.5 | Installs or upgrades a tool a step needs (Node.js, Playwright, `designmd`…) and answers in one line, so installs stay out of your session. |
-| implementer | Haiku 5.5 | Builds the subtasks of one story with the `tdd` skill: red test commit, green code commit, whole suite green. Checks every subtask before coding and reports all open questions at once. |
+| implementer | Haiku 5.5 | Builds one story with the `tdd` skill: red test commit, green code commit, whole suite green. Checks every subtask before coding and reports all open questions at once. |
 | reviewer-code | Sonnet 5.5 | Documented standards, fit with the spec's technical design, error handling. Fowler code smells as judgement findings. |
 | reviewer-spec | Sonnet 5.5 | Does the code do what the requirements and business rules say? Checks for missing, wrong and scope-creep behavior. |
 | reviewer-tests | Sonnet 5.5 | Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite and checks red before green. |
 | reviewer-security | Opus 5.5 | Injection, XSS, authz / IDOR, data exposure, input limits, secrets, web settings, dependencies. Always escalates security features (H2). |
 | reviewer-ui-ux | Sonnet 5.5 | Runs the app with Playwright and compares every state with the design files. Checks flows, feedback and accessibility. Marks problems the design itself causes "(design)". |
 
-**The relay:** agents can't ask you anything themselves. The spec and ticket agents end every message with a `relay` block; `to-spec` / `to-tickets` ask you exactly those questions and send your answers back to the same agent, word for word (`references/relay.md`). They are agents because a skill's `model` setting is ignored when another skill calls it, and they work in your main checkout. The implementer and reviewers each run in their own git worktree. Reviewers are report-only: every finding blocks. A **rule** finding breaks a requirement, test proof, data safety, the design or a documented standard; a **judgement** finding (max 5) breaks nothing written but is worth changing. No nits. No evidence (`path:line` + quoted source), no finding.
+**The relay:** agents can't ask you anything themselves. The spec and ticket agents end every message with a `relay` block; `to-spec` / `to-tickets` ask you exactly those questions and send your answers back to the same agent, word for word (`references/relay.md`). The ticket check runs the same way: if it fails twice, you decide. They are agents because a skill's `model` setting is ignored when another skill calls it, and they work in your main checkout. The implementer and reviewers each run in their own git worktree. Reviewers are report-only: every finding blocks. A **rule** finding breaks a requirement, test proof, data safety, the design or a documented standard; a **judgement** finding (max 5) breaks nothing written but is worth changing. No nits. No evidence (`path:line` + quoted source), no finding.
 
 ### Hard guardrails (agent-guard hook)
 
 - No agent merges, approves, edits, closes or labels a PR. Only reviewers may comment.
-- Agents only *read* Jira. The orchestrators update it.
+- Agents only *read* Jira. Only the ticket-writer publishes; it never runs tests, builds, installs or Docker.
 - **Red-test lock:** while HEAD is a red commit (marked with a git note in `refs/notes/factory-red`), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test.
 
 ### Loop caps
 
-- \> 5 blocked reports on one subtask, or > 5 review loops on one PR → `factory-stopped`. The gate never merges it, and a human finishes it. To retry a stopped Jira item, remove the label.
+- \> 5 blocked reports on one subtask, or > 5 review loops on one PR → `factory-stopped`. The gate never merges it, and a human finishes it. To retry in Jira, remove the label.
 
 ### Human review rules
 
@@ -409,10 +410,11 @@ Every factory run is measured, so you can see where the time goes and whether a 
 
 | Table | One row is | With |
 |---|---|---|
-| `runs` | one run of one agent | agent, model, project, epic, story, PR, start, end, result (DONE, BLOCKED, PASS, CHANGES…) |
+| `runs` | one run of one agent | agent, model, project, epic, story, PR, start, end, result (DONE, BLOCKED, PASS, CHANGES, GAPS…) |
 | `commands` | one command, or one wait for an answer | kind (unit, e2e, build, Docker, git, waiting, your answers…), start, end, failed or not |
 | `blockers` | one reason an implementer stopped | subtasks, kind of reason, triage class (A, B or C) |
 | `findings` | one reviewer finding | PR, reviewer, rule or judgement, what happened to it |
+| `ticket_checks` | one publish of checked tickets | rounds, gaps found, fixed, dismissed and unverified, check failed or not |
 
 Only numbers, ids, times and categories: no prompts, code, commands or output, and nothing outside the factory's agents. The user and the machine are pseudonyms.
 
@@ -431,10 +433,12 @@ Only numbers, ids, times and categories: no prompts, code, commands or output, a
 | `stories` | per story: lead time, minutes of build, tickets, spec and review, implementer runs, blockers, review rounds. Agents running at the same time count once |
 | `epics` | rework (share of build, ticket and spec time after a story's first review) and parallelism (1 = one implementer at a time) |
 | `commands` | per agent: time in unit tests, e2e, build, Docker, waiting, and so on |
-| `blockers` | what stopped implementers, and the triage class (empty when unknown) |
+| `blockers` | what stopped implementers: the cause (ticket gap, own test, only visible at runtime, environment, other), and the triage class (empty when unknown) |
 | `findings` | per PR and round: reviewer, rule or judgement, and what happened to it |
+| `gaps` | blockers caused by a gap in the ticket, per story: with and without the ticket check |
+| `checks` | per epic: what the ticket check found, how much was a false alarm (dismissed), its minutes, and the minutes lost to ticket gaps it missed |
 
-They are views over the four tables, so any SQL client works too. Times are measured, except for commands sent to the background: only their start is known. The kinds of commands and blockers are recognised from their wording: treat them as a good estimate.
+They are views over the five tables, so any SQL client works too. Times are measured, except for commands sent to the background: only their start is known. The kinds of commands and blockers are recognised from their wording: treat them as a good estimate. An unclear cause is `other`. Correct one by hand with `update blockers set cause = 'ticket_gap' where id = '…'`: loads keep it.
 
 ### Setup
 

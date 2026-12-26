@@ -47,6 +47,7 @@ export function commandKind(cmd) {
 
 const TRIGGERS = [
   ["machine", /docker|daemon|not installed|install(?:ing|ation)?\b|environment|setup\/check|suite fails|setup or the/i],
+  ["own_test", /^(?!.*ticket).*\b(?:my|own)\b[^.;]*\btest/i], // only when the report says the test is its own mistake
   ["faulty_test", /test\b.*looks? wrong|test-lock|red (?:commit|test).*wrong|locked/i],
   ["red_after_3", /still red|3 (?:honest )?attempts/i],
   ["contradiction", /contradict|conflict|doesn't exist|does not exist|already exists/i],
@@ -66,6 +67,25 @@ export function parseImplementerReport(report) {
     }
   }
   return { status, blockers };
+}
+
+export function parseCheckerReport(report) {
+  return { verdict: (field(report, "verdict").match(/^(OK|GAPS)\b/) || [null])[0] };
+}
+
+// The ticket-writer's last relay block: { key, checker } when it's done, else null.
+export function parseTicketsDone(message) {
+  const block = [...String(message || "").matchAll(/```relay\s*\n([\s\S]*?)\n\s*```/g)].pop()?.[1];
+  let done;
+  try { done = JSON.parse(block).done; } catch { return null; }
+  if (!done || typeof done !== "object") return null;
+  const c = done.checker;
+  const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+  return {
+    key: keysIn(done.key)[0] || null,
+    checker: c && typeof c === "object" && (c.rounds > 0 || c.failed === true)
+      ? { rounds: n(c.rounds), gaps: n(c.gaps), fixed: n(c.fixed), dismissed: n(c.dismissed), unverified: n(c.unverified), failed: c.failed === true } : null,
+  };
 }
 
 export function parseReviewReport(report) {

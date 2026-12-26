@@ -9,12 +9,12 @@ import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirS
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FACTORY_AGENTS, commandKind, field, keysIn, parseDecisions, parseImplementerReport, parseReviewReport, triageClass } from "./parse.mjs";
+import { FACTORY_AGENTS, commandKind, field, keysIn, parseCheckerReport, parseDecisions, parseImplementerReport, parseReviewReport, parseTicketsDone, triageClass } from "./parse.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOME = process.env.TESSERA_METRICS_HOME || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "tessera-metrics");
 const SESSIONS = join(HOME, "sessions");
-const SETTLED = new Set(["DONE", "BLOCKED", "PASS", "CHANGES"]);
+const SETTLED = new Set(["DONE", "BLOCKED", "PASS", "CHANGES", "OK", "GAPS"]);
 const DAY = 86400000;
 
 const now = new Date();
@@ -97,6 +97,22 @@ function record(input, config) {
       const r = parseReviewReport(report);
       result = r.verdict || before || "UNFINISHED";
       r.findings.forEach((f, i) => rows.push({ table: "findings", id: `${runId}:f${i + 1}`, run_id: runId, pr: r.pr, reviewer: type.slice("reviewer-".length), kind: f.kind, thread: f.thread }));
+    } else if (type === "ticket-checker") {
+      result = parseCheckerReport(report).verdict || before || "UNFINISHED";
+    } else if (type === "ticket-writer") {
+      const done = parseTicketsDone(report);
+      if (done) {
+        // A first publish starts before the epic exists: the writer and its checkers get it now.
+        const merged = new Map();
+        for (const r of readRows(path)) if (r.table === "runs") merged.set(r.id, { ...merged.get(r.id), ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null)) });
+        const own = merged.get(runId) || {};
+        const epic = own.epic || done.key;
+        if (!own.epic && epic) rows.push({ table: "runs", id: runId, epic });
+        for (const r of merged.values()) {
+          if (r.agent_type === "ticket-checker" && r.started_at >= own.started_at) rows.push({ table: "runs", id: r.id, epic: r.epic || epic, story: r.story || own.story || null, caller: own.caller || null });
+        }
+        if (done.checker) rows.push({ table: "ticket_checks", id: `${runId}:check`, run_id: runId, ...done.checker });
+      }
     }
     rows.push({ table: "runs", id: runId, model: input.model || null, ended_at: at, result }, { table: "runs", id: mainId, ended_at: at });
   } else if (tool === "Agent") {

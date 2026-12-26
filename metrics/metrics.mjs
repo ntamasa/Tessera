@@ -5,7 +5,7 @@
 //   setup --user <pseudonym> [--machine <name>]   once per machine: hooks, database, tables. Safe to run again
 //   check                        is it in place? Changes nothing
 //   load [file or folder ...]    load JSONL rows (default: what's new in sessions/; the hooks run this)
-//   report [stories|epics|commands|blockers|findings] [--project <name>]
+//   report [stories|epics|commands|blockers|findings|gaps|checks] [--project <name>]
 //   up | down                    start or stop the local database (down keeps the data)
 //
 // Data lives in ~/.claude/tessera-metrics (or TESSERA_METRICS_HOME):
@@ -39,15 +39,17 @@ const HOOKS = {
   SubagentStart: null, SubagentStop: null, SessionEnd: null,
   PreToolUse: "AskUserQuestion", PostToolUse: "Bash|PowerShell|AskUserQuestion|Agent", PostToolUseFailure: "Bash|PowerShell|AskUserQuestion",
 };
-const TABLES = ["runs", "commands", "blockers", "findings"];
+const TABLES = ["runs", "commands", "blockers", "findings", "ticket_checks"];
 const REPORTS = {
   stories: "select project, epic, story, lead_min, agents_min, build_min, tickets_min, spec_min, review_min, implementer_runs as builds, blockers, review_rounds as rounds from story_metrics",
   epics: "select * from epic_metrics",
   commands: "select project, agent_type, kind, calls, failed, min, runs, run_min from command_metrics",
   blockers: "select * from blocker_metrics",
   findings: "select * from finding_metrics",
+  gaps: "select * from ticket_gap_metrics",
+  checks: "select * from ticket_check_metrics",
 };
-const ORDER = { stories: "project, story", epics: "project, epic", commands: "project, min desc", blockers: "project, blockers desc", findings: "project, pr, round, reviewer, kind" };
+const ORDER = { stories: "project, story", epics: "project, epic", commands: "project, min desc", blockers: "project, blockers desc", findings: "project, pr, round, reviewer, kind", gaps: "project, checked", checks: "project, epic" };
 
 class Fail extends Error {}
 const fail = (msg) => { throw new Fail(msg); };

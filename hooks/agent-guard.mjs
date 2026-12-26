@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-// PreToolUse hook of the factory's agents (implementer, reviewer-*). Stateless.
+// PreToolUse hook of the factory's agents (implementer, reviewer-*, ticket-writer). Stateless.
 //
 // 1. No agent merges, approves, edits or closes a PR: the merge gate workflow merges.
 //    Only reviewer agents may comment on a PR (findings, replies in their threads, verdict), and they never
 //    resolve threads or post decisions: to-review answers findings and resolves them.
 // 2. Agents only read Jira: jira.mjs write commands are blocked. to-implement / to-review update Jira.
+//    Only the ticket-writer publishes.
 // 3. While HEAD is a red commit (marked with a git note in refs/notes/factory-red), the files in it
 //    can't be changed, and the marks can't be removed. The green commit moves HEAD, which ends the lock.
 //    A bug's fix runs on top of the reproduction subtask's red commit, so its test stays locked
 //    during the whole fix. Commit messages play no part.
+// 4. The ticket-writer only writes tickets: it never runs code, tests, builds, installs or Docker. This looks at
+//    command patterns, so a test started from inside a script file can slip through: its skill forbids that too.
 //
 // Exit 2 blocks the tool call; stderr goes back to the agent.
 
@@ -28,6 +31,7 @@ const ti = input.tool_input || {};
 const cmd = String(ti.command || "");
 const isShell = tool === "Bash" || tool === "PowerShell";
 const isReviewer = String(input.agent_type || "").startsWith("reviewer");
+const isTicketWriter = String(input.agent_type || "") === "ticket-writer";
 
 // 1. GitHub
 if (isShell) {
@@ -47,7 +51,7 @@ if (isShell) {
 }
 
 // 2. Jira
-if (isShell && /jira\.mjs["']?\s+(create|update|link|attach|transition|comment|publish)\b/.test(cmd)) {
+if (isShell && !isTicketWriter && /jira\.mjs["']?\s+(create|update|link|attach|transition|comment|publish)\b/.test(cmd)) {
   block("Agents only read Jira (read, search). The orchestrating skill updates Jira.");
 }
 
@@ -56,6 +60,22 @@ if (isShell && /jira\.mjs["']?\s+(create|update|link|attach|transition|comment|p
 const gitNotes = cmd.match(/\bgit\b[^|;&\n]*\bnotes\b[^|;&\n]*/g) || [];
 if (isShell && (gitNotes.some((c) => /\b(remove|prune|edit|append|copy|merge)\b|\s(-f|--force)\b/.test(c)) || /refs[\\/]+notes/.test(cmd))) {
   block("Red-commit marks (git notes in refs/notes/factory-red) can only be added, never removed or changed.");
+}
+
+// 4. Ticket-writer
+// Only what the shell would run: heredoc bodies and quoted text (ticket drafts, grep patterns, commit messages) don't count.
+const runnable = (c) => c
+  .replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\s*(\n|$|\)))/g, " $3\n")
+  .replace(/\b(bash|sh|zsh)\s+-l?c\s+(['"])([\s\S]*?)\2/g, "; $3 ;")
+  .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "Q");
+const PREFIX = /^(?:(?:\w+=\S*|sudo|env|time|nohup|command|exec|do|then|else|!|\{|timeout(?:\s+-\S+)*\s+\S+)\s+)*/;
+const RUNS = /^(?:\S*\/)?(?:npx|bunx|ng|vitest|jest|playwright|tsc|vite|pytest|gradle|gradlew|mvn|mvnw|make|docker|docker-compose|podman|(?:npm|pnpm|yarn|bun)\s+(?:.*\s)?(?:test|t|start|run|run-script|ci|install|i|exec|build)|(?:dotnet|cargo|go)\s+(?:test|build|run))(?=\s|$)/;
+const runsCode = (c) => runnable(c).split(/&&|\|\||[;|&\n]|\$\(|[()`]/).some((s) => RUNS.test(s.trim().replace(PREFIX, "")));
+if (isTicketWriter) {
+  if (isShell && runsCode(cmd)) {
+    block("The ticket-writer only writes tickets: it never runs code, tests, builds, installs or Docker. Read the code instead; the implementer proves it works.");
+  }
+  process.exit(0); // the red test lock is for the agents that write code
 }
 
 let root, locked;

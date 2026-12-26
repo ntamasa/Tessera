@@ -115,6 +115,22 @@ Draft `tickets/S1.1.md`, in this order. Leave out sections that don't apply.
 **Negative**
 2. Given <state>, when <action with invalid input>, then <exact error, status or message>, and <what stays unchanged>.
 
+**Technique**
+
+**Wait (test 2, 4):** the close is animated, so wait until the dialog leaves the DOM. Sample (`journal-page.spec.ts`):
+
+```ts
+<the line, copied word for word>
+```
+
+**Selector (test 1):** <what to select and why>. Sample (new):
+
+```ts
+<a new test line that does what the test needs>
+```
+
+Unverified: <detail>. Build it as written; if it fails, report a blocker.
+
 ## Hard logic
 ```ts
 // only the part that needs thinking
@@ -129,7 +145,13 @@ Draft `tickets/S1.1.md`, in this order. Leave out sections that don't apply.
 
 - **Read first:** the epic sections it relies on, by name (the coder reads them with `jira.mjs read <KEY> --parents`), and for UI subtasks the exact design files: DESIGN.md, the screen spec, the prototype screen it builds and the screenshots of its states. Only its own files, never "the whole design folder". Backend subtasks list no design files.
 - **Files and names:** exact paths and names. The coder doesn't choose names.
-- **Tests:** behavior and literal expected values, never test code. Each test case traces to a requirement of the story. Every subtask lists both **happy path** and **negative** cases for each behavior it builds: invalid and missing input, values just outside each limit, not found, conflicts, boundary failures. Each negative case gives the exact error, status or message and what stays unchanged.
+- **Tests:** behavior and literal expected values, never test code (the only exception: the short samples of the Technique block, never a whole test). Each test case traces to a requirement of the story. Every subtask lists both **happy path** and **negative** cases for each behavior it builds: invalid and missing input, values just outside each limit, not found, conflicts, boundary failures. Each negative case gives the exact error, status or message and what stays unchanged.
+- **Technique:** required for every test case whose wait, selector, setup or helper doesn't follow clearly from the "Setup" line. One paragraph per detail, naming its test cases, with a sample of 1–5 lines under it:
+  - `Sample (<file>)`: from existing code, copied word for word, with the file's name and no line number.
+  - `Sample (new)`: only when the code has no example. You write it, and it does what the test case needs. Every name and API in it exists in the code or in the tickets.
+  - A helper that another subtask uses too: give its name and place here (which file, at which level).
+  - Never put a code block inside a list item: Jira would get it as running text.
+- **Unverified:** a detail that only running the code could prove goes to the end of the Technique block, on its own line: `Unverified: <detail>. Build it as written; if it fails, report a blocker.` Leave the line out when there's none.
 - **Red step:** if the subtask has no test seam (only config, CI, infra, global styles or dependencies), start "Tests that prove it" with `No unit seam (<what>): checked by <checks>. No red commit.`, and list the checks with what each shows before and after the change. If its tests cover behavior the code already has (a fix that only adds or tightens tests), start it with `Test-only: no red commit.` and add one mutation check per test (`temporarily <smallest edit to the code>, and test <n> fails; revert`). Either way, "Done when" ends with "one green commit".
 - **Hard logic:** only where a coder would have to think: an algorithm, a tricky query, a state machine, an optimistic update. Never whole files, imports or boilerplate.
-- **Never repeat** what the epic, the story or the design files already say: point to it.
+- **Never repeat** what the epic, the story or the design files already say: point to it. A quoted sample isn't a repeat: the coder shouldn't have to look for it.

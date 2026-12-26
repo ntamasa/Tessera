@@ -14,7 +14,7 @@ create table if not exists runs (
   caller text,                      -- spec-triage | review-triage, for tickets and specs fixed in a loop
   started_at timestamptz not null,
   ended_at timestamptz,             -- null while it runs
-  result text                       -- RUNNING, then DONE | BLOCKED | PASS | CHANGES | FINISHED | UNFINISHED (no report) | INTERRUPTED
+  result text                       -- RUNNING, then DONE | BLOCKED | PASS | CHANGES | OK | GAPS | FINISHED | UNFINISHED (no report) | INTERRUPTED
 );
 create table if not exists commands (
   id text primary key,
@@ -29,7 +29,16 @@ create table if not exists blockers (
   run_id text not null references runs on delete cascade,
   subtasks text[] not null,
   trigger text not null,
-  triage_class text                 -- A | B | C, null if unknown
+  triage_class text,                -- A | B | C, null if unknown
+  cause text                        -- only a correction by hand: blocker_causes works it out from the trigger
+);
+alter table blockers add column if not exists cause text;
+create table if not exists ticket_checks (
+  id text primary key,
+  run_id text not null references runs on delete cascade, -- the ticket-writer that published
+  rounds int not null,
+  gaps int not null, fixed int not null, dismissed int not null, unverified int not null,
+  failed boolean not null           -- the check failed, and the user approved publishing without it
 );
 create table if not exists findings (
   id text primary key,
@@ -41,7 +50,7 @@ create table if not exists findings (
 );
 create index if not exists commands_run on commands (run_id);
 
-drop view if exists story_metrics, epic_metrics, command_metrics, blocker_metrics, finding_metrics, spans, review_rounds;
+drop view if exists story_metrics, epic_metrics, command_metrics, blocker_metrics, finding_metrics, ticket_gap_metrics, ticket_check_metrics, blocker_causes, spans, review_rounds;
 
 create or replace function minutes(r tstzmultirange) returns numeric language sql immutable as
 $$ select coalesce(round(sum(extract(epoch from upper(x) - lower(x)))::numeric / 60, 1), 0) from unnest(r) x $$;
@@ -101,9 +110,56 @@ per_run as (
 select p.project, p.agent_type, p.kind, sum(p.calls) as calls, sum(p.failed) as failed, sum(p.min) as min, r.runs, r.run_min
 from per_run p join r using (project, agent_type) group by p.project, p.agent_type, p.kind, r.runs, r.run_min;
 
+-- Why an implementer stopped. ticket_gap: the ticket lacked or contradicted something. A test that looks wrong can be
+-- the ticket's fault or the implementer's, so it stays `other` until someone sets blockers.cause.
+create view blocker_causes as
+select b.id, b.run_id, b.trigger, b.triage_class, r.project, r.epic, r.story, r.started_at, r.ended_at,
+  coalesce(b.cause, case
+    when b.trigger in ('missing_detail', 'contradiction', 'uncovered_behavior', 'out_of_scope') then 'ticket_gap'
+    when b.trigger = 'own_test' then 'own_test'
+    when b.trigger = 'red_after_3' then 'runtime_only'
+    when b.trigger = 'machine' then 'environment'
+    else 'other' end) as cause
+from blockers b join spans r on r.id = b.run_id;
+
 create view blocker_metrics as
-select r.project, r.epic, b.trigger, b.triage_class, count(*) as blockers, count(distinct r.story) as stories
-from blockers b join spans r on r.id = b.run_id group by r.project, r.epic, b.trigger, b.triage_class;
+select project, epic, cause, trigger, triage_class, count(*) as blockers, count(distinct story) as stories
+from blocker_causes group by project, epic, cause, trigger, triage_class;
+
+-- Does the ticket check help? Stories whose tickets were checked before their first build, against the others.
+create view ticket_gap_metrics as
+with s as (
+  select project, story, max(epic) as epic, min(started_at) as first_build
+  from spans where agent_type = 'implementer' and story is not null group by project, story),
+c as (
+  select s.project, s.story,
+    exists (select from ticket_checks k join runs r on r.id = k.run_id where not k.failed and r.project = s.project and r.epic = s.epic and r.started_at < s.first_build) as checked,
+    (select count(*) from blocker_causes b where b.project = s.project and b.story = s.story) as blockers,
+    (select count(*) from blocker_causes b where b.project = s.project and b.story = s.story and b.cause = 'ticket_gap') as gaps
+  from s)
+select project, checked, count(*) as stories, sum(blockers) as blockers, sum(gaps) as ticket_gaps, round(sum(gaps) / count(*), 2) as gaps_per_story
+from c group by project, checked;
+
+-- What the check finds and costs, next to the loops that ticket gaps still cost.
+-- gap_loop_min: from an implementer stopping on a ticket gap to the story's next implementer.
+create view ticket_check_metrics as
+with k as (
+  select r.project, r.epic, count(*) as checks, sum(k.rounds) as rounds, sum(k.gaps) as gaps, sum(k.fixed) as fixed, sum(k.dismissed) as dismissed,
+    sum(k.unverified) as unverified, count(*) filter (where k.failed) as failed
+  from ticket_checks k join spans r on r.id = k.run_id group by r.project, r.epic),
+t as (select project, epic, sum(minutes(busy)) as min from spans where agent_type = 'ticket-checker' group by project, epic),
+g as (
+  select b.project, b.epic, sum(extract(epoch from n.next - b.ended_at)) / 60 as min
+  from (select distinct run_id, project, epic, story, ended_at from blocker_causes where cause = 'ticket_gap') b
+  cross join lateral (select min(started_at) as next from runs r where r.agent_type = 'implementer' and r.project = b.project and r.story = b.story and r.started_at >= b.ended_at) n
+  group by b.project, b.epic),
+e as (select project, epic from k union select project, epic from t union select project, epic from g)
+select e.project, e.epic, coalesce(k.checks, 0) as checks, k.rounds, k.gaps, k.fixed, k.dismissed, k.unverified, k.failed,
+  round(100.0 * k.dismissed / nullif(k.gaps, 0), 1) as dismissed_pct, coalesce(t.min, 0) as checker_min, round(coalesce(g.min, 0), 1) as gap_loop_min
+from e
+left join k on k.project = e.project and k.epic is not distinct from e.epic
+left join t on t.project = e.project and t.epic is not distinct from e.epic
+left join g on g.project = e.project and g.epic is not distinct from e.epic;
 
 create view finding_metrics as
 select r.project, f.pr, v.round, f.reviewer, f.kind, coalesce(f.decision, 'open') as decision, count(*) as findings

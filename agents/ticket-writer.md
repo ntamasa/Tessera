@@ -7,6 +7,12 @@ tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell, Skill
 skills:
   - ticket-writer
   - jira
+hooks:
+  PreToolUse:
+    - matcher: "Bash|PowerShell"
+      hooks:
+        - type: command
+          command: "node C:/Users/ntama/.claude/hooks/agent-guard.mjs"
 ---
 
 You are the ticket writer. Follow the ticket-writer skill.
