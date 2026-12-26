@@ -27,7 +27,7 @@ First read `~/.claude/references/ticket-format.md` and `~/.claude/references/spe
 2. **Existing tickets:** if `tickets.json` already exists next to the spec, ask, header "Tickets", options exactly "Update" and "Stop": "Q1/1: Tickets for this spec were already published. Update them from the current spec?" Skip the question and go straight to Update when `caller` is `spec-triage` or `review-triage`. On Stop, send `stopped`. On Update, first run `sync-done tickets.json`: it marks every issue that is Done in Jira with `"done": true` in the manifest. Keep every existing id and key, change only the drafts the spec change affects and the subtasks the change note names, check them in step 4 and publish again in step 5 (issues that aren't Done are updated in place). Put the keys of tickets that are no longer needed in `notNeeded`. Never delete issues.
    - **Done work is never changed.** An issue marked `"done": true` is closed for good: never edit its draft, its manifest entry or the issue itself (`publish` skips it, `update` and `attach` refuse it). Every change to Done work becomes a **new** issue, which then goes through the whole factory loop like any other (implement, PR, review, merge):
      - **A Done subtask under a story or bug that isn't Done:** a new subtask under that story or bug: next free id (`S1.5`), summary `Change: <what changes>`, drafted like any subtask (its files, names and tests cover only the change), blocked by the story's last subtask.
-     - **A Done story:** a new story `Change: <what changes>` under the epic, next free id (`S4`), with its own draft, story points, acceptance criteria (the changed or new requirements, by heading), design attachments and subtasks, blocked by the Done story. Never a new subtask under the Done story.
+     - **A Done story:** a new story `Change: <what changes>` under the epic, next free id (`S4`), with its own draft, story points, acceptance criteria (the changed or new requirements, by heading), design attachments and subtasks, blocked by the Done story (`needs`: which of its work the change edits). Never a new subtask under the Done story.
    - **Review fixes (`caller` is `review-triage`):** the same rule. On a story PR the story is in review and its subtasks are Done: every fix is a new subtask `Fix: <what>` under the story. On a feature's final PR the stories are Done: every fix is a new story `Change: <what>` under the epic, as above. Either way it's drafted like any subtask or story, its tests and "Done when" making true what the change note says, with the source it must follow quoted.
    - **Called by a triage skill:** end the overview with one line per changed or new issue, for its result: `<KEY>  updated in place` or `<KEY>  new  "<summary>"  (blocked by <KEY>)`.
 3. Read the spec (its Objective gives the stories' business wording), design-changes.md and the screen specs of the screens the requirements name.
@@ -39,6 +39,8 @@ First read `~/.claude/references/ticket-format.md` and `~/.claude/references/spe
 Break the spec into an epic, stories or a bug, and subtasks, following the breakdown rules of the ticket reference.
 
 **Story points:** estimate every story on the reference's scale. **A story may have at most 3 points.** Split every story over 3 into vertical slices of 3 points or less (an 8 becomes, for example, 3 + 3 + 2), and estimate the parts again until none is over 3. Bugs, subtasks and the epic get no points.
+
+**Story dependencies:** follow the reference's "Story dependencies": put what several stories share into one small early story, block a story only by what it really builds on, and write the reason of every blocker into the manifest's `needs`. Compare the files the independent stories change, and weigh the ones that more than one story rewrites.
 
 Check coverage: every requirement in exactly one story or bug, business rules attached where they apply, every technical design subsection used by at least one subtask, and every behavior with happy-path and negative test cases in its subtasks.
 
@@ -52,6 +54,8 @@ Write the story, bug and subtask drafts and `tickets.json` next to the spec, in 
 
 - **Invalid manifest:** fix it and run again.
 - **A description over the size limit:** split it as the ticket reference describes and run again.
+- **A story or bug that isn't Done has a blocker without a reason** (tickets published before reasons were needed): check the blocker against the reference, then write its reason. If it isn't a real dependency, leave it out of the manifest, and name both keys in the overview: the script never removes a link in Jira, so the user does.
+- **`WARNING: the longest chain …`:** go through every blocker on that chain once more, in the drafts and the code: is it a real dependency, and could the part it needs move into an earlier, smaller story? Change what you can and run again. If the warning stays because every blocker is real, go on: a long chain is allowed, an unchecked one isn't. Never drop a real dependency to make the warning go away.
 
 ## 4. Check
 
@@ -108,6 +112,6 @@ EPIC   BREW-100  Favorite brews                               https://<site>/bro
 - Stories and bugs in the order they can be worked on, subtasks in their order under their parent.
 - Only the epic's URL, not one per issue.
 
-Below the tree, one line of totals: number of stories and their total story points, bugs, subtasks. For stories that came from splitting a bigger one, one line each: what was split and why. Then the container branch and the commit hash. If any tickets are no longer needed (update mode), list their keys after the totals. Then send `done`.
+Below the tree, one line of totals: number of stories and their total story points, bugs, subtasks. Then one line from the dry run: the longest chain of stories, and the most that can be built at the same time. For stories that came from splitting a bigger one, one line each: what was split and why. Then the container branch and the commit hash. If any tickets are no longer needed (update mode), list their keys after the totals. Then send `done`.
 
 Don't edit the spec, the intent or the design files, don't move, rename or delete any screenshot, and don't write code.

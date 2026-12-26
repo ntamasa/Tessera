@@ -23,7 +23,7 @@
   table.cmd code { white-space:normal; }
   table.cmd td, table.labels td { padding:.9mm 2mm .9mm 0; line-height:1.35; }
   table.tight td { padding:1.05mm 2mm 1.05mm 0; }
-  table.triggers td { padding:.5mm 2mm .5mm 0; line-height:1.34; }
+  table.triggers td { padding:.3mm 2mm .3mm 0; line-height:1.28; }
   code, .mono { font-family:Consolas, "Cascadia Mono", monospace; font-size:8.6pt; background:#f1f3f6; padding:0 3px; border-radius:3px; }
   table { width:100%; border-collapse:collapse; margin:1mm 0 3mm; font-size:8.8pt; }
   th { text-align:left; font-weight:600; color:var(--muted); font-size:7.8pt; text-transform:uppercase; letter-spacing:.5px;
@@ -33,7 +33,7 @@
   td:first-child { font-weight:600; }
   td.n { font-weight:400; }
   table.agents td { padding:.6mm 2mm .6mm 0; line-height:1.35; }
-  ul.fit { line-height:1.34; } ul.fit li { margin-bottom:.5mm; }
+  ul.fit { line-height:1.32; } ul.fit li { margin-bottom:.5mm; }
   ol, ul { margin:0 0 2.5mm; padding-left:5mm; }
   li { margin-bottom:1mm; }
   .principles li b { display:inline; }
@@ -121,7 +121,7 @@
   <tr><td>In the factory session you type "…", or you run <code>/intent "…"</code></td><td class="n">Grilling on the business reason, scope, constraints and success criteria → <code>intent.md</code>. It judges whether the UI changes and goes on to <code>to-design</code> or <code>to-spec</code> (<code>/intent</code> asks Start or Later first). If unsure, it asks you.</td><td class="n">Never changed automatically: if it's wrong later, you run <code>intent-revise</code></td></tr>
   <tr><td>Intent changes the UI</td><td class="n"><code>to-design</code>: grill → design screens → publish an HTML prototype → you accept → screenshots + <code>design-changes.md</code> → commit on <code>plan/&lt;feature&gt;</code>.</td><td class="n">No design files yet → <code>design-baseline</code> documents the current UI first</td></tr>
   <tr><td>Design accepted, or no UI</td><td class="n"><code>to-spec</code> relays for its <b>spec-writer</b> agent (Opus 5.5, high): it reads the codebase, grills business gaps and technical decisions → <code>spec.md</code> (B#, R#, technical design) + <code>docs/business-rules.md</code> → commit. A decision that changes the UI <b>pauses</b> it: <code>to-design</code> runs to the end (you accept, it commits), then the spec continues.</td><td class="n">Never runs alongside <code>to-design</code></td></tr>
-  <tr><td>Spec written</td><td class="n"><code>to-tickets</code> checks Jira; its <b>ticket-writer</b> agent (Opus 5.5, high) drafts epic, stories (max 3 points) and subtasks → the <b>ticket-checker</b> (Sonnet 5.6, low) looks for gaps → the same ticket-writer fixes them (max 2 rounds) → Jira. Renames <code>plan/</code> to <code>epic/&lt;KEY&gt;-…</code> (or <code>bug/…</code>) and pushes it.</td><td class="n">Gap in the spec → offers <code>to-spec</code> with the change request</td></tr>
+  <tr><td>Spec written</td><td class="n"><code>to-tickets</code> checks Jira; its <b>ticket-writer</b> agent (Opus 5.5, high) drafts epic, stories (max 3 points) and subtasks → the <b>ticket-checker</b> (Sonnet 5.6, low) looks for gaps → the same ticket-writer fixes them (max 2 rounds) → Jira. Before that, the dry run shows the longest chain of stories; if it's over half of them, every blocker on it is checked again. Renames <code>plan/</code> to <code>epic/&lt;KEY&gt;-…</code> (or <code>bug/…</code>) and pushes it.</td><td class="n">Gap in the spec → offers <code>to-spec</code> with the change request</td></tr>
   <tr><td>Tickets published</td><td class="n"><code>to-implement</code>: one Haiku <b>implementer</b> per <i>ready</i> story, all in parallel, each in its own worktree. Story → In Progress.</td><td class="n">Ready = every blocking story is Done</td></tr>
   <tr><td>Implementer reports <b>DONE</b></td><td class="n">Subtasks → Done, branch pushed, story → In Review → <code>to-pr</code> opens the story PR → <code>to-review</code>.</td><td class="n">Bug: final PR straight to <code>develop</code></td></tr>
   <tr><td>Implementer reports <b>BLOCKED</b></td><td class="n">Loop count +1 (Jira label <code>factory-loops-n</code>) → <code>spec-triage</code> → A/B: <code>to-spec</code> revise → <code>to-tickets</code> update; C: <code>to-tickets</code> only → implementer resumes.</td><td class="n">&gt; 5 loops on a subtask → <code>factory-stopped</code></td></tr>
@@ -210,9 +210,9 @@
 <h3>Jira structure</h3>
 <div class="grid2">
 <div>
-<ul>
+<ul class="fit">
   <li><b>Epic</b>: one per intent. Holds the spec's objective, summary, constraints and technical design.</li>
-  <li><b>Story</b>: one demoable <i>vertical</i> slice (data → API → UI → tests), never one layer. Every requirement is in exactly one story. <b>Max 3 story points</b> (scale 1, 2, 3; 5+ is split).</li>
+  <li><b>Story</b>: one demoable <i>vertical</i> slice (data → API → UI → tests), never one layer. Every requirement is in exactly one story. <b>Max 3 story points</b> (scale 1, 2, 3; 5+ is split). Blocked by another story only if it builds on code, data or an API that story creates, with the reason written down, so more of them can be built at the same time.</li>
   <li><b>Subtask</b>: one step, one seam, one fresh coder session: goal, read first, files, exact names, tests (happy + negative, literal values), out of scope, done when.</li>
   <li><b>Bug</b>: replaces stories. Subtask 1 writes a failing reproduction test, subtask 2 fixes it without touching that test.</li>
 </ul>
@@ -220,7 +220,7 @@
 <div>
 <p><b>Statuses:</b> To Do → <b>In Progress</b> (implementer starts) → <b>In Review</b> (DONE, branch pushed) → <b>Done</b> (PR merged). Epic → Done when the final PR merges.</p>
 <p><b>Done is frozen.</b> A Done issue is never edited. A change to Done work becomes a <b>new</b> issue that goes through the whole loop:</p>
-<ul>
+<ul class="fit">
   <li>Done subtask → new <code>Change: …</code> / <code>Fix: …</code> subtask under its story</li>
   <li>Done story → new <code>Change: …</code> story under the epic, blocked by the Done one</li>
 </ul>
@@ -263,7 +263,7 @@
   <tr><td>reviewer-security</td><td class="n">Opus 5.5</td><td class="n">Injection, XSS, authz / IDOR, data exposure, input limits, secrets, web settings, dependencies. Always escalates security features (H2).</td></tr>
   <tr><td>reviewer-ui-ux</td><td class="n">Sonnet 5.5</td><td class="n">Runs the app with Playwright and compares every state with the design files. Checks flows, feedback and accessibility. Marks problems the design itself causes "(design)".</td></tr>
 </table>
-<p class="cap" style="margin-bottom:4px"><b>The relay:</b> agents can't ask you anything themselves. The spec and ticket agents end every message with a <code>relay</code> block; <code>to-spec</code> / <code>to-tickets</code> ask you exactly those questions and send your answers back to the same agent, word for word (<code>references/relay.md</code>). The ticket check runs the same way: if it fails twice, you decide. They are agents because a skill's <code>model</code> setting is ignored when another skill calls it, and they work in your main checkout. The implementer and reviewers each run in their own git worktree. Reviewers are report-only: every finding blocks. A <b>rule</b> finding breaks a requirement, test proof, data safety, the design or a documented standard; a <b>judgement</b> finding (max 5) breaks nothing written but is worth changing. No nits. No evidence (<code>path:line</code> + quoted source), no finding.</p>
+<p class="cap" style="margin-bottom:4px"><b>The relay:</b> agents can't ask you anything themselves. The spec and ticket agents end every message with a <code>relay</code> block; <code>to-spec</code> / <code>to-tickets</code> ask you exactly those questions and send your answers back to the same agent, word for word (<code>references/relay.md</code>). The ticket check runs the same way: if it fails twice, you decide. They are agents because a skill's <code>model</code> setting is ignored when another skill calls it, and they work in your main checkout. The implementer and reviewers each run in their own git worktree. Reviewers are report-only. Every finding blocks, except judgement findings after the PR's one judgement round. A <b>rule</b> finding breaks a requirement, test proof, data safety, the design or a documented standard; a <b>judgement</b> finding (max 5) breaks nothing written but is worth changing. No nits. No evidence (<code>path:line</code> + quoted source), no finding.</p>
 
 <div class="grid2">
 <div>
@@ -560,7 +560,7 @@ function label(s, x, y, t, o = {}) {
     ['Implementer', 'agent'], ['to-pr · to-review', 'skill'], ['Reviewers', 'agent'], ['GitHub · gate', 'gate'],
   ];
   const X = P.map((_, i) => 42 + i * 85);
-  const H = 800, s = setup('seq', 680, H);
+  const H = 823, s = setup('seq', 680, H);
   const y0 = 54, step = 23;
 
   // frames first (behind)
@@ -569,9 +569,9 @@ function label(s, x, y, t, o = {}) {
     mk(s, 'rect', { x:6, y:y1, width:t.length * 5.1 + 16, height:14, rx:4, fill:'#e11d48' });
     mk(s, 'text', { x:14, y:y1 + 10, style:'font-size:8.4px;font-weight:700;fill:#fff' }, t);
   }
-  const Y = (i) => y0 + 22 + i * step + (i >= 9 ? 12 : 0) + (i >= 14 ? 12 : 0) + (i >= 20 ? 12 : 0) + (i >= 24 ? 12 : 0);
-  frame(Y(9) - 20, Y(13) + 9, 'LOOP · BLOCKED (max 5 per subtask)');
-  frame(Y(20) - 20, Y(23) + 9, 'LOOP · BLOCKING FINDING OR CI RED (max 5 per PR)');
+  const Y = (i) => y0 + 22 + i * step + (i >= 10 ? 12 : 0) + (i >= 15 ? 12 : 0) + (i >= 21 ? 12 : 0) + (i >= 25 ? 12 : 0);
+  frame(Y(10) - 20, Y(14) + 9, 'LOOP · BLOCKED (max 5 per subtask)');
+  frame(Y(21) - 20, Y(24) + 9, 'LOOP · BLOCKING FINDING OR CI RED (max 5 per PR, only judgement findings: 1)');
 
   P.forEach(([n, k], i) => {
     mk(s, 'line', { x1:X[i], y1:36, x2:X[i], y2:H - 6, stroke:'#cbd5e1', 'stroke-width':1, 'stroke-dasharray':'3 3' });
@@ -595,40 +595,41 @@ function label(s, x, y, t, o = {}) {
   msg(0, 0, 1, 'factory agent "…"');
   msg(1, 1, 0, 'grilling: intent · design · spec questions', { dash:1 });
   msg(2, 0, 1, 'answers · accept prototype');
-  msg(3, 1, 2, 'publish epic · stories · subtasks');
-  msg(4, 1, 3, 'Start');
-  msg(5, 3, 2, 'story → In Progress');
-  msg(6, 3, 4, 'start agent ×N (story, branch, base)');
-  msg(7, 4, 2, 'read tickets (read-only)');
-  msg(8, 4, 4, 'per slice: red test commit → green code commit (affected tests)');
-  msg(9, 4, 3, 'REPORT: BLOCKED + all open questions', { dash:1, col:'red', cls:'lr' });
-  msg(10, 3, 1, 'spec-triage → to-spec / to-tickets', { col:'red', cls:'lr' });
-  msg(11, 1, 0, 'A·B: to-spec asks you the open question', { dash:1, col:'red', cls:'lr' });
-  msg(12, 1, 2, 'update tickets (new Change: if Done)', { col:'red', cls:'lr' });
-  msg(13, 3, 4, 'resume (merge container first)', { col:'red', cls:'lr' });
-  msg(14, 4, 3, 'REPORT: DONE (whole suite + e2e green)', { dash:1 });
-  msg(15, 3, 2, 'subtasks Done · story In Review');
-  msg(16, 3, 5, 'push branch · to-pr <keys>');
-  msg(17, 5, 7, 'open story PR (factory label, reviewers)');
-  msg(18, 5, 6, 'start reviewers in parallel');
-  msg(19, 6, 7, 'PR comment: verdict + head SHA');
-  msg(20, 6, 5, 'REVIEW REPORT', { dash:1, col:'red', cls:'lr' });
-  msg(21, 5, 1, 'review-triage → design / spec / tickets', { col:'red', cls:'lr' });
-  msg(22, 5, 3, 'to-implement: build Fix: subtask', { col:'red', cls:'lr' });
-  msg(23, 5, 6, 're-review all on the new head', { col:'red', cls:'lr' });
-  msg(24, 0, 7, 'only if H1–H4: review + add human-approved', { dash:1 });
-  msg(25, 7, 7, 'all PASS · CI green → merge', { col:'green', cls:'lg' });
-  msg(26, 5, 2, 'story → Done');
-  msg(27, 5, 5, 'epic complete → final PR → review → cleanup');
-  msg(28, 7, 7, 'merge epic into develop', { col:'green', cls:'lg' });
-  msg(29, 5, 3, 'continue: start waiting stories');
+  msg(3, 1, 1, 'tickets: ticket-checker · longest story chain checked');
+  msg(4, 1, 2, 'publish epic · stories · subtasks');
+  msg(5, 1, 3, 'Start');
+  msg(6, 3, 2, 'story → In Progress');
+  msg(7, 3, 4, 'start agent ×N (story, branch, base)');
+  msg(8, 4, 2, 'read tickets (read-only)');
+  msg(9, 4, 4, 'per slice: red test commit → green code commit (affected tests)');
+  msg(10, 4, 3, 'REPORT: BLOCKED + all open questions', { dash:1, col:'red', cls:'lr' });
+  msg(11, 3, 1, 'spec-triage → to-spec / to-tickets', { col:'red', cls:'lr' });
+  msg(12, 1, 0, 'A·B: to-spec asks you the open question', { dash:1, col:'red', cls:'lr' });
+  msg(13, 1, 2, 'update tickets (new Change: if Done)', { col:'red', cls:'lr' });
+  msg(14, 3, 4, 'resume (merge container first)', { col:'red', cls:'lr' });
+  msg(15, 4, 3, 'REPORT: DONE (whole suite + e2e green)', { dash:1 });
+  msg(16, 3, 2, 'subtasks Done · story In Review');
+  msg(17, 3, 5, 'push branch · to-pr <keys>');
+  msg(18, 5, 7, 'open story PR (factory label, reviewers)');
+  msg(19, 5, 6, 'start reviewers in parallel');
+  msg(20, 6, 7, 'PR comment: verdict + head SHA');
+  msg(21, 6, 5, 'REVIEW REPORT', { dash:1, col:'red', cls:'lr' });
+  msg(22, 5, 1, 'review-triage → design / spec / tickets', { col:'red', cls:'lr' });
+  msg(23, 5, 3, 'to-implement: build Fix: subtask', { col:'red', cls:'lr' });
+  msg(24, 5, 6, 're-review all on the new head', { col:'red', cls:'lr' });
+  msg(25, 0, 7, 'only if H1–H4: review + add human-approved', { dash:1 });
+  msg(26, 7, 7, 'all PASS · CI green → merge', { col:'green', cls:'lg' });
+  msg(27, 5, 2, 'story → Done');
+  msg(28, 5, 5, 'epic complete → final PR → review → cleanup');
+  msg(29, 7, 7, 'merge epic into develop', { col:'green', cls:'lg' });
+  msg(30, 5, 3, 'continue: start waiting stories');
 })();
 
 /* ---------------- Diagram 3: git ---------------- */
 (function () {
-  const s = setup('git', 680, 232);
-  const L = { dev:34, epic:96, f1:156, f2:206 };
-  const names = [['develop', L.dev], ['plan/ → epic/BREW-100-…', L.epic], ['feature/BREW-101-…', L.f1], ['feature/BREW-105-…', L.f2]];
+  const s = setup('git', 680, 282);
+  const L = { dev:34, epic:96, f1:156, f2:206, f3:256 };
+  const names = [['develop', L.dev], ['plan/ → epic/BREW-100-…', L.epic], ['feature/BREW-101-…', L.f1], ['feature/BREW-105-…', L.f2], ['feature/BREW-108-…', L.f3]];
   names.forEach(([n, y]) => mk(s, 'text', { x:0, y:y + 4, style:'font-size:9.6px;font-weight:600;font-family:Consolas,monospace' }, n));
   const line = (x1, x2, y, col, dash) => mk(s, 'line', { x1, y1:y, x2, y2:y, stroke:col, 'stroke-width':2.2, ...(dash ? {'stroke-dasharray':'4 3'} : {}) });
   const curve = (x1, y1, x2, y2, col) => mk(s, 'path', { d:`M${x1},${y1} C${x1 + 14},${y1} ${x2 - 14},${y2} ${x2},${y2}`, fill:'none', stroke:col, 'stroke-width':2.2 });
@@ -654,15 +655,20 @@ function label(s, x, y, t, o = {}) {
   t(482, L.epic - 10, 'story PR');
 
   curve(492, L.epic, 516, L.f2, '#6366f1');
-  line(516, 552, L.f2, '#6366f1');
-  dot(526, L.f2, '#e11d48'); dot(542, L.f2, '#059669');
-  t(534, L.f2 + 18, 'starts after BREW-101 is Done');
-  curve(552, L.f2, 574, L.epic, '#6366f1');
-  dot(574, L.epic, '#fff', '#1f2937');
-  t(574, L.epic - 10, 'story PR');
+  line(516, 546, L.f2, '#6366f1');
+  dot(524, L.f2, '#e11d48'); dot(538, L.f2, '#059669');
+  curve(546, L.f2, 562, L.epic, '#6366f1');
+  curve(492, L.epic, 516, L.f3, '#6366f1');
+  line(516, 562, L.f3, '#6366f1');
+  dot(530, L.f3, '#e11d48'); dot(550, L.f3, '#059669');
+  t(540, L.f3 + 18, 'both need only BREW-101: built at the same time');
+  curve(562, L.f3, 580, L.epic, '#6366f1');
+  dot(580, L.epic, '#fff', '#1f2937');
+  dot(562, L.epic, '#fff', '#1f2937');
+  t(571, L.epic - 10, 'story PRs');
 
   dot(600, L.epic, '#94a3b8');
-  t(600, L.epic + 18, 'cleanup');
+  t(612, L.epic + 18, 'cleanup');
   curve(612, L.epic, 648, L.dev, '#6366f1');
   dot(648, L.dev, '#fff', '#1f2937');
   t(612, L.dev - 10, 'final PR → develop');

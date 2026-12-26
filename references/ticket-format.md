@@ -5,7 +5,7 @@ Written by the `to-tickets` skill from a spec.md (see `spec-format.md`), publish
 ## Breakdown rules
 
 - **Epic:** one per intent. Holds the spec's objective, summary, constraints and technical design. A bug about an existing feature goes under that feature's epic, or under none, as the user decides.
-- **Story:** one vertical slice through every layer (data, API, UI, tests) that can be demoed on its own. Never one layer ("backend story"). Every requirement of the spec belongs to exactly one story. A story may be blocked by other stories.
+- **Story:** one vertical slice through every layer (data, API, UI, tests) that can be demoed on its own. Never one layer ("backend story"). Every requirement of the spec belongs to exactly one story. A story may be blocked by other stories, but only by a real dependency. See "Story dependencies" below.
 - **Story points:** every story gets story points, and **no story is bigger than 3**. Bugs, subtasks and the epic get none. See "Story points" below.
 - **Bug:** for a `type: bug` spec, one Bug item takes the place of the stories.
 - **Subtask:** one step of one story or bug, sized for one fresh coder session, testable at one seam. After each subtask the build and the whole test suite are green, except after a bug's reproduction subtask, which leaves exactly its own new test failing. Subtasks of a story are ordered with blocking links. A subtask never spans two stories.
@@ -28,6 +28,18 @@ Story points size a story relative to other stories: amount of work, complexity 
 - **Split vertically**, never by layer. Each part is still a demoable slice with its own happy-path and negative tests. Ways to split: by business rule, by operation (create, edit, delete), by data variation, by workflow step, or simple case first and its variations in later stories.
 - **Requirements stay whole:** every requirement is still in exactly one story. If one requirement alone is over 3 points, it can't be split here: stop and propose splitting it in the spec (`to-spec` with a change request).
 - Points go into the manifest as `storyPoints`, with `"maxStoryPoints": 3` at the top, so `publish` rejects any story over 3.
+
+## Story dependencies
+
+Every story without an open blocker is built at the same time as the others. One blocker too many makes a story wait for a whole build, review and merge; one too few stops its implementer.
+
+- **Real dependency:** the story builds on code, data or an API that the other story creates, and can't be built or tested without it.
+- **Not a dependency:** the logical order, the order of the demo or of the spec, "it's easier afterwards", the same screen or module, or something the code already has.
+- **Only direct ones:** if S3 needs S2 and S2 needs S1, S3 is blocked by S1 only if it uses something of S1 itself.
+- **Reason:** every blocker of a story or bug has one sentence in the manifest's `needs`, naming what it needs from the blocker: the table, endpoint, function or component. Can't name it: drop the blocker.
+- **Shared base first:** what several stories build on goes into one early story, as small as it can be, so the others depend only on it and not on each other. It's still a vertical slice with its own demo: the simplest case that needs the shared part.
+- **Same file:** two independent stories that both rewrite much of the same file can end in a merge conflict, and a human has to resolve that. Move the shared part into the base story or cut the stories differently. If neither works, block one by the other, with the file as the reason (`both rewrite src/brews/list.ts`). A few added lines each (a route, an export, a translation) are no reason.
+- **Done stories** keep their blockers as they are.
 
 ## Drafts
 

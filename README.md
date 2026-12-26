@@ -122,7 +122,7 @@ flowchart TB
 | In the factory session you type "…", or you run `/intent "…"` | Grilling on the business reason, scope, constraints and success criteria → `intent.md`. It judges whether the UI changes and goes on to `to-design` or `to-spec` (`/intent` asks Start or Later first). If unsure, it asks you. | Never changed automatically: if it's wrong later, you run `intent-revise` |
 | Intent changes the UI | `to-design`: grill → design screens → publish an HTML prototype → you accept → screenshots + `design-changes.md` → commit on `plan/<feature>`. | No design files yet → `design-baseline` documents the current UI first |
 | Design accepted, or no UI | `to-spec` relays for its **spec-writer** agent (Opus 5.5, high): it reads the codebase, grills business gaps and technical decisions → `spec.md` (B#, R#, technical design) + `docs/business-rules.md` → commit. A decision that changes the UI **pauses** it: `to-design` runs to the end (you accept, it commits), then the spec continues. | Never runs alongside `to-design` |
-| Spec written | `to-tickets` checks Jira; its **ticket-writer** agent (Opus 5.5, high) drafts epic, stories (max 3 points) and subtasks → the **ticket-checker** (Sonnet 5.6, low) looks for gaps → the same ticket-writer fixes them (max 2 rounds) → Jira. Renames `plan/` to `epic/<KEY>-…` (or `bug/…`) and pushes it. | Gap in the spec → offers `to-spec` with the change request |
+| Spec written | `to-tickets` checks Jira; its **ticket-writer** agent (Opus 5.5, high) drafts epic, stories (max 3 points) and subtasks → the **ticket-checker** (Sonnet 5.6, low) looks for gaps → the same ticket-writer fixes them (max 2 rounds) → Jira. Before that, the dry run shows the longest chain of stories; if it's over half of them, every blocker on it is checked again. Renames `plan/` to `epic/<KEY>-…` (or `bug/…`) and pushes it. | Gap in the spec → offers `to-spec` with the change request |
 | Tickets published | `to-implement`: one Haiku **implementer** per *ready* story, all in parallel, each in its own worktree. Story → In Progress. | Ready = every blocking story is Done |
 | Implementer reports **DONE** | Subtasks → Done, branch pushed, story → In Review → `to-pr` opens the story PR → `to-review`. | Bug: final PR straight to `develop` |
 | Implementer reports **BLOCKED** | Loop count +1 (Jira label `factory-loops-n`) → `spec-triage` → A/B: `to-spec` revise → `to-tickets` update; C: `to-tickets` only → implementer resumes. | > 5 loops on a subtask → `factory-stopped` |
@@ -158,6 +158,7 @@ sequenceDiagram
   You->>P: claude --agent factory "…"
   P-->>You: grilling: intent · design · spec questions
   You->>P: answers · accept prototype
+  P->>P: tickets: ticket-checker · longest story chain checked
   P->>J: publish epic · stories · subtasks
   P->>TI: start
   TI->>J: story → In Progress
@@ -179,7 +180,7 @@ sequenceDiagram
   R->>RV: start reviewers in parallel
   RV->>G: PR comment: verdict + head SHA
   rect rgb(255, 241, 242)
-    Note over You,G: LOOP · BLOCKING FINDING OR CI RED (max 5 per PR)
+    Note over You,G: LOOP · BLOCKING FINDING OR CI RED (max 5 per PR, only judgement findings: 1)
     RV-->>R: REVIEW REPORT
     R->>P: review-triage → design / spec / tickets
     R->>TI: to-implement: build Fix: subtask
@@ -218,16 +219,25 @@ gitGraph
   checkout epic/BREW-100
   merge feature/BREW-101 id: "story PR 101"
   branch feature/BREW-105
+  checkout epic/BREW-100
+  branch feature/BREW-108
+  checkout feature/BREW-105
   commit id: "S2.1 red" type: REVERSE
+  checkout feature/BREW-108
+  commit id: "S3.1 red" type: REVERSE
+  checkout feature/BREW-105
   commit id: "S2.1 green" type: HIGHLIGHT
+  checkout feature/BREW-108
+  commit id: "S3.1 green" type: HIGHLIGHT
   checkout epic/BREW-100
   merge feature/BREW-105 id: "story PR 105"
+  merge feature/BREW-108 id: "story PR 108"
   commit id: "cleanup"
   checkout develop
   merge epic/BREW-100 id: "final PR → develop"
 ```
 
-The planning commits start on a local `plan/<feature>` branch; `to-tickets` renames it to `epic/<KEY>-…` and pushes it. `feature/BREW-105` starts only after BREW-101 is Done. Red commits (✕) hold only the test, green commits (■) the code.
+The planning commits start on a local `plan/<feature>` branch; `to-tickets` renames it to `epic/<KEY>-…` and pushes it. `feature/BREW-105` and `feature/BREW-108` start only after BREW-101 is Done, then both are built at the same time. Red commits (✕) hold only the test, green commits (■) the code.
 
 | Branch | Made by | Holds | Pushed |
 |---|---|---|---|
@@ -276,7 +286,7 @@ Temporary files exist only on the container branch. The cleanup commit on the fi
 ### Jira structure
 
 - **Epic**: one per intent. Holds the spec's objective, summary, constraints and technical design.
-- **Story**: one demoable *vertical* slice (data → API → UI → tests), never one layer. Every requirement is in exactly one story. **Max 3 story points** (scale 1, 2, 3; 5+ is split).
+- **Story**: one demoable *vertical* slice (data → API → UI → tests), never one layer. Every requirement is in exactly one story. **Max 3 story points** (scale 1, 2, 3; 5+ is split). Blocked by another story only if it builds on code, data or an API that story creates, with the reason written down, so more of them can be built at the same time.
 - **Subtask**: one step, one seam, one fresh coder session: goal, read first, files, exact names, tests (happy + negative, literal values), out of scope, done when.
 - **Bug**: replaces stories. Subtask 1 writes a failing reproduction test, subtask 2 fixes it without touching that test.
 
@@ -323,7 +333,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 | reviewer-security | Opus 5.5 | Injection, XSS, authz / IDOR, data exposure, input limits, secrets, web settings, dependencies. Always escalates security features (H2). |
 | reviewer-ui-ux | Sonnet 5.5 | Runs the app with Playwright and compares every state with the design files. Checks flows, feedback and accessibility. Marks problems the design itself causes "(design)". |
 
-**The relay:** agents can't ask you anything themselves. The spec and ticket agents end every message with a `relay` block; `to-spec` / `to-tickets` ask you exactly those questions and send your answers back to the same agent, word for word (`references/relay.md`). The ticket check runs the same way: if it fails twice, you decide. They are agents because a skill's `model` setting is ignored when another skill calls it, and they work in your main checkout. The implementer and reviewers each run in their own git worktree. Reviewers are report-only: every finding blocks. A **rule** finding breaks a requirement, test proof, data safety, the design or a documented standard; a **judgement** finding (max 5) breaks nothing written but is worth changing. No nits. No evidence (`path:line` + quoted source), no finding.
+**The relay:** agents can't ask you anything themselves. The spec and ticket agents end every message with a `relay` block; `to-spec` / `to-tickets` ask you exactly those questions and send your answers back to the same agent, word for word (`references/relay.md`). The ticket check runs the same way: if it fails twice, you decide. They are agents because a skill's `model` setting is ignored when another skill calls it, and they work in your main checkout. The implementer and reviewers each run in their own git worktree. Reviewers are report-only. Every finding blocks, except judgement findings after the PR's one judgement round. A **rule** finding breaks a requirement, test proof, data safety, the design or a documented standard; a **judgement** finding (max 5) breaks nothing written but is worth changing. No nits. No evidence (`path:line` + quoted source), no finding.
 
 ### Hard guardrails (agent-guard hook)
 
