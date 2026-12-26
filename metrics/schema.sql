@@ -1,5 +1,5 @@
 -- Tables and views of the metrics database. Safe to run again: `load` runs it every time.
--- Every primary key comes from a globally unique id, so exports of several machines fit in one database.
+-- Every primary key comes from a globally unique id, so the rows of several machines fit in one database.
 
 create table if not exists runs (
   id text primary key,              -- agent:<agent id> or main:<session id>

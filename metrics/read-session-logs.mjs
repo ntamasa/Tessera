@@ -202,14 +202,15 @@ function measure(records, runId) {
  * Rows per original session of one project folder.
  * @param dir       a folder under ~/.claude/projects
  * @param who       { machine, user }
- * @param endedAt   (session id) => end of its main run in an earlier export, for sessions whose log is gone
+ * @param options.since     leave out runs that ended before this time
+ * @param options.endedAt   (session id) => end of its main run in an earlier reading, for sessions whose log is gone
  * @returns Map<session id, { project, rows: object[] }>
  */
-export function exportProject(dir, who, endedAt = () => null) {
+export function readProjectLogs(dir, who, { since = "", endedAt = () => null } = {}) {
   const sessions = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => loadSession(dir, f));
   const factory = [];
   for (const s of sessions) {
-    if (!s.agents.length) continue; // not a factory session: nothing of it is exported
+    if (!s.agents.length) continue; // not a factory session: nothing of it is read
     s.records = readLog(s.path);
     s.parents = s.records.filter((x) => x.type === "derived-from").flatMap((x) => (x.sessions || []).map((p) => p.id)).filter((p) => p && p !== s.id);
     s.first = s.records.find((x) => x.timestamp)?.timestamp || "";
@@ -307,8 +308,9 @@ export function exportProject(dir, who, endedAt = () => null) {
     if (!out.has(r.session_id)) out.set(r.session_id, { project: r.project, rows: [] });
     out.get(r.session_id).rows.push({ table, ...row });
   };
-  const byId = new Map(runs.map((r) => [r.id, r]));
-  for (const r of runs) {
+  const recent = runs.filter((r) => r.ended_at >= since);
+  const byId = new Map(recent.map((r) => [r.id, r]));
+  for (const r of recent) {
     const { extra, ...row } = r;
     put(r, "runs", { ...row, ...who });
     if (!extra) continue;
@@ -322,6 +324,6 @@ export function exportProject(dir, who, endedAt = () => null) {
       put(r, "findings", { id: `${r.id}:f${i + 1}`, run_id: r.id, pr: r.pr, reviewer: r.agent_type.slice("reviewer-".length), kind: f.kind, thread: f.thread, decision: d?.decision || null });
     });
   }
-  for (const c of commands) put(byId.get(c.run_id), "commands", c);
+  for (const c of commands) if (byId.has(c.run_id)) put(byId.get(c.run_id), "commands", c);
   return out;
 }

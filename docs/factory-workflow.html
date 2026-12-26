@@ -298,9 +298,9 @@
   <li><b>GitHub:</b> <code>/github-setup</code> → gh login, remote, a <code>develop</code> branch, labels, Actions on, the <code>FACTORY_GATE_TOKEN</code> secret (a fine-grained PAT with Contents + Pull requests read/write), a CI workflow on <code>pull_request</code>, and the merge gate workflow on the default branch <i>and</i> <code>develop</code> (you merge those PRs yourself).</li>
   <li><b>Repo:</b> <code>.gitignore</code> ignores <code>.claude/worktrees/</code>, and <code>.worktreeinclude</code> lists <code>.env</code>.</li>
   <li><b>Everything at once:</b> <code>/setup-factory</code> checks the machine and the project, installs what it can without asking (through the <b>installer</b> agent: Playwright + Chromium, <code>designmd</code>, the ui-ux-pro-max plugin; plus the repo files), runs <code>jira-setup</code> and <code>github-setup</code>, and lists the steps only you can do. <code>/setup-factory check</code> only reports.</li>
+  <li><b>Run metrics:</b> every factory session is measured when it ends: lead time, blockers, review rounds, rework and where agents spend their time. <code>/setup-factory</code> adds the hook and a Postgres database in Docker. No prompts or code are stored.</li>
   <li><b>Existing UI, no design files:</b> <code>/design-baseline</code> documents it as it is.</li>
   <li><b>Optional, agent panel:</b> <code>/setup-factory panel</code> installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. <code>/agent-panel</code> shows or hides it. Tessera works the same without it. Not tested on Windows.</li>
-  <li><b>Optional, run metrics:</b> <code>~/.claude/metrics/metrics.mjs</code> turns the session logs of past runs into a Postgres database: lead time, blockers, review rounds, rework and where agents spend their time. You run it by hand. No prompts or code are stored.</li>
 </ul>
 <h3>Your role (the human)</h3>
 <ul>
@@ -326,7 +326,7 @@
   <tr><td><code>/to-pr [keys | --final EPIC]</code></td><td class="n">open PRs</td></tr>
   <tr><td><code>/to-review [PRs]</code></td><td class="n">review open factory PRs</td></tr>
   <tr><td><code>/planning-cleanup &lt;PR&gt;</code></td><td class="n">finish a final PR by hand</td></tr>
-  <tr><td><code>node ~/.claude/metrics/metrics.mjs collect</code>, then <code>report</code></td><td class="n">measure past runs</td></tr>
+  <tr><td><code>node ~/.claude/metrics/metrics.mjs report</code></td><td class="n">see the run metrics</td></tr>
 </table>
 <h3>Labels</h3>
 <table>

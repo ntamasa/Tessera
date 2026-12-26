@@ -1,32 +1,41 @@
 #!/usr/bin/env node
-// Factory run metrics: Claude Code session logs -> JSONL export -> Postgres. Run by hand, after a factory run.
-// Node 18+, no dependencies. The factory never calls it, so an error here can't stop a run.
+// Factory run metrics. A SessionEnd hook runs `collect` after every session: session logs -> JSONL -> Postgres.
+// It works in the background, after the session: an error here can't stop or slow down a factory run.
+// Node 18+, no dependencies.
 //
-//   init --user <pseudonym> [--machine <name>]   once per machine
-//   collect                                      export, then load: the usual command
-//   export                                       logs -> JSONL (works without a database)
-//   load [file or folder ...]                    JSONL -> database (default: this machine's exports)
+//   setup --user <pseudonym> [--machine <name>]   once per machine: config, hook, database. Safe to run again
+//   check                                         is all of it in place? Changes nothing
+//   collect [--background]                        read the finished sessions and load them (the hook runs this)
 //   report [stories|epics|commands|blockers|findings] [--project <name>]
-//   up | down                                    start or stop the local database (down keeps the data)
+//   load <file or folder ...>                     load JSONL files again, or another machine's
+//   up | down                                     start or stop the local database (down keeps the data)
 //
-// Data lives in ~/.claude/tessera-metrics (or METRICS_HOME): config.json, db.env, export/<project>/<session>.jsonl.
-// The JSONL files are the lasting source: Claude Code deletes its logs after 30 days, the database can be rebuilt.
-// METRICS_DATABASE_URL (postgres://user:password@host:port/db?sslmode=require) sends load and report to another Postgres.
+// Data lives in ~/.claude/tessera-metrics (or TESSERA_METRICS_HOME):
+//   config.json   the pseudonyms, and when measuring started
+//   db.env        TESSERA_DB_PASSWORD and TESSERA_DB_PORT of the local database, or TESSERA_DB_URL
+//                 (postgres://user:password@host:port/db?sslmode=require) to use another Postgres instead
+//   sessions/     <project>/<session>.jsonl, the lasting copy: Claude Code deletes its logs after 30 days
+//   collect.log   what the last background run said
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { exportProject } from "./export.mjs";
+import { readProjectLogs } from "./read-session-logs.mjs";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const SELF = fileURLToPath(import.meta.url);
+const HERE = dirname(SELF);
 const CLAUDE = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
-const HOME = process.env.METRICS_HOME || join(CLAUDE, "tessera-metrics");
+const HOME = process.env.TESSERA_METRICS_HOME || join(CLAUDE, "tessera-metrics");
 const CONFIG = join(HOME, "config.json");
 const DB_ENV = join(HOME, "db.env");
-const EXPORTS = join(HOME, "export");
+const SESSIONS = join(HOME, "sessions");
+const STATE = join(HOME, "state.json"); // what is already read and loaded, so a collect only does what's new
+const LOCK = join(HOME, "collect.lock");
+const SETTINGS = join(CLAUDE, "settings.json");
+const HOOK = `node "${SELF.replace(/\\/g, "/")}" collect --background`;
 const TABLES = ["runs", "commands", "blockers", "findings"];
 const REPORTS = {
   stories: "select project, epic, story, lead_min, agents_min, build_min, tickets_min, spec_min, review_min, implementer_runs as builds, blockers, review_rounds as rounds from story_metrics",
@@ -55,50 +64,96 @@ const option = (argv, name) => {
   return v || fail(`--${name} needs a value`);
 };
 
-// ---------- Export ----------
+// ---------- Setup ----------
 
-function cmdInit(argv) {
+const isOurHook = (h) => /metrics\/metrics\.mjs"? collect\b/.test(String(h?.command || "").replace(/\\/g, "/"));
+
+function readSettings() {
+  if (!existsSync(SETTINGS)) return {};
+  const s = readJson(SETTINGS);
+  if (!s || typeof s !== "object" || Array.isArray(s)) fail(`${SETTINGS} isn't valid JSON: fix it first, it was left alone`);
+  return s;
+}
+const hookOf = (settings) => (settings.hooks?.SessionEnd || []).flatMap((g) => g.hooks || []).find(isOurHook);
+
+function installHook() {
+  const settings = readSettings();
+  if (hookOf(settings)?.command === HOOK) return;
+  const others = (settings.hooks?.SessionEnd || []).map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !isOurHook(h)) })).filter((g) => g.hooks.length);
+  settings.hooks = { ...settings.hooks, SessionEnd: [...others, { hooks: [{ type: "command", command: HOOK, timeout: 10 }] }] };
+  writeFileSync(SETTINGS, JSON.stringify(settings, null, 2) + "\n"); // in place: it may be a link
+}
+
+function cmdSetup(argv) {
   const old = readJson(CONFIG) || {};
   const user = option(argv, "user") || old.user;
   const machine = option(argv, "machine") || old.machine || `machine-${randomBytes(3).toString("hex")}`;
-  if (!user) fail("choose a pseudonym: init --user user-1 (the same one on each of your machines, a different one for each person)");
+  if (!user) fail("choose a pseudonym: setup --user user-1 (the same one on each of your machines, a different one for each person)");
   for (const v of [user, machine]) if (!/^[\w-]{1,40}$/.test(v)) fail(`"${v}": only letters, digits, - and _ (no name or email)`);
-  write(CONFIG, JSON.stringify({ user, machine }, null, 2) + "\n");
-  console.log(`user ${user}, machine ${machine}  (${CONFIG})`);
+  write(CONFIG, JSON.stringify({ user, machine, since: old.since || new Date().toISOString() }, null, 2) + "\n");
+  installHook();
+  if (!dbUrl()) cmdUp();
+  cmdLoad([]);
+  console.log(`metrics are on: user ${user}, machine ${machine}`);
 }
 
-function cmdExport() {
-  const who = readJson(CONFIG);
-  if (!who?.user || !who?.machine) fail("not set up: run init --user <pseudonym> first");
-  const projects = join(CLAUDE, "projects");
-  if (!existsSync(projects)) fail(`no session logs in ${projects}`);
+// One line for setup-factory's check: OK or MISSING, tab, detail, tab, fix.
+function cmdCheck() {
+  const say = (detail, fix) => { console.log(["MISSING", detail, fix].join("\t")); process.exitCode = 1; };
+  if (!dbUrl()) {
+    if (spawnSync("docker", ["compose", "version"]).status !== 0) return say("Docker with Compose isn't installed (the metrics database runs in it)", "you: install Docker: https://docs.docker.com/get-docker/");
+    if (spawnSync("docker", ["info"], { timeout: 20000 }).status !== 0) return say("Docker isn't running", "you: start Docker");
+  }
+  const c = readJson(CONFIG);
+  if (!c?.user || !c?.machine || !c?.since || hookOf(readSettings())?.command !== HOOK || (!dbUrl() && !dbEnv().TESSERA_DB_PASSWORD)) return say("run metrics aren't set up", "auto: node ~/.claude/metrics/metrics.mjs setup --user <pseudonym>");
+  try { psql("select 1 from runs limit 1;", ["-q"]); } catch { return say("the metrics database doesn't answer", dbUrl() ? "you: check TESSERA_DB_URL" : "auto: node ~/.claude/metrics/metrics.mjs setup"); }
+  console.log(["OK", `${c.user} on ${c.machine}`, ""].join("\t"));
+}
 
-  const files = jsonlFiles(EXPORTS);
-  const fileOf = (session) => files.find((f) => f.endsWith(`${session}.jsonl`));
+// ---------- Session logs -> JSONL ----------
+
+const newest = (dir) => Math.max(0, ...readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => statSync(join(dir, f)).mtimeMs));
+
+/** Reads the logs into SESSIONS. `since`: leave out runs that ended before it. */
+export function readLogs({ since } = {}) {
+  const who = readJson(CONFIG);
+  if (!who?.user || !who?.machine) fail("not set up: run setup --user <pseudonym> first");
+  const projects = join(CLAUDE, "projects");
+  if (!existsSync(projects)) return { sessions: 0, rows: 0 };
+
+  const files = jsonlFiles(SESSIONS);
   const endedAt = (session) => {
-    const f = fileOf(session);
+    const f = files.find((f) => f.endsWith(`${session}.jsonl`));
     return f ? readRows(f).find((r) => r.id === `main:${session}`)?.ended_at : null;
   };
+  const state = readJson(STATE) || {};
+  const read = { ...state.read };
 
   let sessions = 0, rows = 0;
   for (const d of readdirSync(projects, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
-    let out;
-    try { out = exportProject(join(projects, d.name), { machine: who.machine, user: who.user }, endedAt); }
-    catch (e) { console.error(`metrics: skipped ${d.name}: ${e.message}`); process.exitCode = 1; continue; }
-    for (const [session, s] of out) {
-      const path = join(EXPORTS, s.project.replace(/[^\w.-]/g, "_"), `${session}.jsonl`);
-      // Logs disappear with time: what an earlier export knew and this one doesn't, stays.
-      const merged = new Map((existsSync(path) ? readRows(path) : []).map((r) => [`${r.table} ${r.id}`, r]));
-      for (const r of s.rows) {
-        const known = Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null));
-        merged.set(`${r.table} ${r.id}`, { ...r, ...merged.get(`${r.table} ${r.id}`), ...known });
+    const dir = join(projects, d.name);
+    try {
+      const latest = newest(dir);
+      if (since && (latest < Date.parse(since) || latest <= (read[d.name] || 0))) continue;
+      for (const [session, s] of readProjectLogs(dir, { machine: who.machine, user: who.user }, { since, endedAt })) {
+        const path = join(SESSIONS, s.project.replace(/[^\w.-]/g, "_"), `${session}.jsonl`);
+        const before = existsSync(path) ? readFileSync(path, "utf8") : "";
+        // Logs disappear with time: what an earlier reading knew and this one doesn't, stays.
+        const merged = new Map((before ? readRows(path) : []).map((r) => [`${r.table} ${r.id}`, r]));
+        for (const r of s.rows) {
+          const known = Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null));
+          merged.set(`${r.table} ${r.id}`, { ...r, ...merged.get(`${r.table} ${r.id}`), ...known });
+        }
+        const text = [...merged.values()].map((r) => JSON.stringify(r)).join("\n") + "\n";
+        if (text !== before) write(path, text);
+        sessions++; rows += merged.size;
       }
-      write(path, [...merged.values()].map((r) => JSON.stringify(r)).join("\n") + "\n");
-      sessions++; rows += merged.size;
-    }
+      read[d.name] = latest;
+    } catch (e) { console.error(`metrics: skipped ${d.name}: ${e.message}`); process.exitCode = 1; }
   }
-  console.log(`exported ${sessions} factory sessions, ${rows} rows -> ${EXPORTS}`);
+  write(STATE, JSON.stringify({ ...state, read }, null, 2) + "\n");
+  return { sessions, rows };
 }
 
 function jsonlFiles(path) {
@@ -113,9 +168,11 @@ function jsonlFiles(path) {
 // ---------- Database ----------
 
 function dbEnv() {
-  if (!existsSync(DB_ENV)) fail("the local database isn't set up: run up first (or set METRICS_DATABASE_URL)");
+  if (!existsSync(DB_ENV)) return {};
   return Object.fromEntries(readFileSync(DB_ENV, "utf8").split(/\r?\n/).map((l) => l.match(/^(\w+)=(.*)$/)).filter(Boolean).map((m) => [m[1], m[2]]));
 }
+
+const dbUrl = () => process.env.TESSERA_DB_URL || dbEnv().TESSERA_DB_URL || "";
 
 const docker = (args, opts = {}) => {
   const r = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 1 << 28, ...opts });
@@ -127,11 +184,11 @@ const compose = (args, opts = {}) => docker(["compose", "-f", join(HERE, "compos
 // Passwords travel in the environment, never as an argument other processes could see.
 function psql(input, args = []) {
   const flags = ["-X", "-v", "ON_ERROR_STOP=1", ...args];
-  const url = process.env.METRICS_DATABASE_URL;
+  const url = dbUrl();
   let r;
   if (url) {
     let u;
-    try { u = new URL(url); } catch { fail("METRICS_DATABASE_URL isn't a valid postgres:// URL"); }
+    try { u = new URL(url); } catch { fail("TESSERA_DB_URL isn't a valid postgres:// URL"); }
     const pg = {
       PGHOST: u.hostname, PGPORT: u.port || "5432", PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password),
       PGDATABASE: decodeURIComponent(u.pathname.slice(1)) || "postgres", PGSSLMODE: u.searchParams.get("sslmode") || "prefer", PGCONNECT_TIMEOUT: "10",
@@ -149,19 +206,27 @@ function psql(input, args = []) {
 }
 
 function cmdUp() {
-  if (!existsSync(DB_ENV)) write(DB_ENV, `METRICS_DB_PASSWORD=${randomBytes(24).toString("hex")}\nMETRICS_DB_PORT=5433\n`);
+  if (dbUrl()) fail("TESSERA_DB_URL is set: there is no local database to start");
+  if (!existsSync(DB_ENV)) write(DB_ENV, `TESSERA_DB_PASSWORD=${randomBytes(24).toString("hex")}\nTESSERA_DB_PORT=5433\n`);
   const r = compose(["up", "-d", "--wait"], { stdio: ["ignore", "inherit", "inherit"] });
-  if (r.status !== 0) fail(`docker compose failed. If the port is taken, change METRICS_DB_PORT in ${DB_ENV}`);
-  console.log(`database on localhost:${dbEnv().METRICS_DB_PORT}, user and database "metrics", password in ${DB_ENV}`);
+  if (r.status !== 0) fail(`docker compose failed. If the port is taken, change TESSERA_DB_PORT in ${DB_ENV}`);
+  console.log(`database on localhost:${dbEnv().TESSERA_DB_PORT}, user and database "metrics", password in ${DB_ENV}`);
 }
 
 function cmdDown() {
   if (compose(["down"], { stdio: ["ignore", "inherit", "inherit"] }).status !== 0) fail("docker compose failed");
 }
 
-function cmdLoad(argv) {
-  const files = (argv.length ? argv : [EXPORTS]).flatMap((p) => (existsSync(p) ? jsonlFiles(p) : fail(`no such file or folder: ${p}`)));
-  if (!files.length) fail("nothing to load: run export first");
+/** Loads JSONL files. Without paths: this machine's sessions that this database doesn't have yet. */
+export function load(paths = []) {
+  const state = readJson(STATE) || {};
+  const target = dbUrl() ? dbUrl().replace(/^.*@/, "").replace(/\?.*$/, "") : "local";
+  // A new, empty database gets everything.
+  const last = paths.length || !psql("select to_regclass('runs');", ["-q", "-At"]).trim() ? 0 : state.loaded?.[target] || 0;
+  const started = Date.now();
+  const files = paths.length
+    ? paths.flatMap((p) => (existsSync(p) ? jsonlFiles(p) : fail(`no such file or folder: ${p}`)))
+    : jsonlFiles(SESSIONS).filter((f) => statSync(f).mtimeMs >= last);
   const rows = files.flatMap(readRows);
   const schema = readFileSync(join(HERE, "schema.sql"), "utf8");
   const upsert = TABLES.map((t) => `
@@ -172,7 +237,13 @@ function cmdLoad(argv) {
     end $$;`).join("\n");
   // One transaction: a failed load changes nothing. JSON never holds the raw bytes 1 and 2, so they're safe as quote and delimiter.
   psql(`set client_min_messages = warning;\n${schema}\ncreate temp table stage (row jsonb);\ncopy stage from stdin with (format csv, quote E'\\x01', delimiter E'\\x02');\n${rows.map((r) => JSON.stringify(r)).join("\n")}\n\\.\n${upsert}\n`, ["-q", "-1", "-f", "-"]);
-  console.log(`loaded ${rows.length} rows from ${files.length} files`);
+  if (!paths.length) write(STATE, JSON.stringify({ ...state, loaded: { ...state.loaded, [target]: started } }, null, 2) + "\n");
+  return { files: files.length, rows: rows.length };
+}
+
+function cmdLoad(argv) {
+  const r = load(argv);
+  console.log(`loaded ${r.rows} rows from ${r.files} sessions`);
 }
 
 function cmdReport(argv) {
@@ -184,20 +255,55 @@ function cmdReport(argv) {
   process.stdout.write(psql(sql, ["-q", "-P", "footer=off"]));
 }
 
-function cmdCollect() {
-  cmdExport();
-  try { cmdLoad([]); } catch (e) {
-    if (!(e instanceof Fail)) throw e;
-    fail(`the export is ready, but it wasn't loaded. Run load later.\n${e.message}`);
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// Sessions can end at the same time: one collect at a time, the others wait for their turn.
+function locked(work) {
+  mkdirSync(HOME, { recursive: true });
+  for (let i = 0; ; i++) {
+    try { mkdirSync(LOCK); break; } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      if (Date.now() - (statSync(LOCK, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 600000) rmSync(LOCK, { recursive: true, force: true }); // left by a crash
+      else if (i >= 120) fail("another collect is still running");
+      else sleep(1000);
+    }
   }
+  try { return work(); } finally { rmSync(LOCK, { recursive: true, force: true }); }
 }
 
-const [cmd, ...argv] = process.argv.slice(2);
-const commands = { init: cmdInit, export: cmdExport, load: cmdLoad, collect: cmdCollect, report: cmdReport, up: cmdUp, down: cmdDown };
-try {
-  if (!commands[cmd]) fail(`usage: metrics.mjs <${Object.keys(commands).join("|")}>  (see the top of the script)`);
-  commands[cmd](argv);
-} catch (e) {
-  console.error(`metrics: ${e.message}`);
-  process.exitCode = 1;
+function cmdCollect(argv) {
+  if (argv.includes("--background")) {
+    // The session is closing: hand the work to a process of its own and let it go.
+    if (!existsSync(CONFIG)) return;
+    const log = openSync(join(HOME, "collect.log"), "w", 0o600);
+    spawn(process.execPath, [SELF, "collect"], { detached: true, windowsHide: true, stdio: ["ignore", log, log], cwd: HOME }).unref();
+    return;
+  }
+  locked(() => {
+    const c = readJson(CONFIG);
+    const r = readLogs({ since: c?.since || new Date().toISOString() });
+    console.log(`read ${r.sessions} factory sessions, ${r.rows} rows`);
+    try {
+      try { cmdLoad([]); } catch (e) {
+        if (dbUrl()) throw e;
+        cmdUp(); // the database may just be stopped
+        cmdLoad([]);
+      }
+    } catch (e) {
+      if (!(e instanceof Fail)) throw e;
+      fail(`the sessions are saved, the next collect loads them.\n${e.message}`);
+    }
+  });
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(SELF)) {
+  const [cmd, ...argv] = process.argv.slice(2);
+  const commands = { setup: cmdSetup, check: cmdCheck, collect: cmdCollect, report: cmdReport, load: cmdLoad, up: cmdUp, down: cmdDown };
+  try {
+    if (!commands[cmd]) fail(`usage: metrics.mjs <${Object.keys(commands).join("|")}>  (see the top of the script)`);
+    commands[cmd](argv);
+  } catch (e) {
+    console.error(`metrics: ${e.message}`);
+    process.exitCode = 1;
+  }
 }

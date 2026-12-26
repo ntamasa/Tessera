@@ -1,14 +1,14 @@
-// node --test metrics/metrics.test.mjs                       the export, on made-up logs
-// METRICS_TEST_DB=1 node --test metrics/metrics.test.mjs     also the database, in a throwaway container (needs Docker, port 5544)
+// node --test metrics/metrics.test.mjs                       reading the logs and the hook, on made-up data
+// TESSERA_DB_TEST=1 node --test metrics/metrics.test.mjs     also the database, in a throwaway container (needs Docker, port 5544)
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commandKind, parseDecisions, parseImplementerReport, parseReviewReport, triageClass } from "./export.mjs";
+import { commandKind, parseDecisions, parseImplementerReport, parseReviewReport, triageClass } from "./read-session-logs.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./metrics.mjs", import.meta.url));
 const at = (min) => new Date(Date.UTC(2026, 0, 5, 10, 0) + min * 60000).toISOString();
@@ -80,12 +80,12 @@ function logs(claude, { agentSuffix = "" } = {}) {
 function sandbox(t) {
   const dir = mkdtempSync(join(tmpdir(), "metrics-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, METRICS_HOME: join(dir, "m"), COMPOSE_PROJECT_NAME: "tessera-metrics-test", METRICS_DATABASE_URL: "" };
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, TESSERA_METRICS_HOME: join(dir, "m"), COMPOSE_PROJECT_NAME: "tessera-metrics-test", TESSERA_DB_URL: "" };
   const run = (args, extra = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...env, ...extra } });
   return { dir, env, run };
 }
 const rowsOf = (dir) => {
-  const root = join(dir, "m", "export", "shop");
+  const root = join(dir, "m", "sessions", "shop");
   const text = readdirSync(root).sort().map((f) => readFileSync(join(root, f), "utf8")).join("");
   return { text, rows: text.split("\n").filter(Boolean).map((l) => JSON.parse(l)) };
 };
@@ -116,14 +116,21 @@ test("reports, decisions and triage classes", () => {
   assert.equal(triageClass("A-1: no class here", ["A-1"]), null);
 });
 
-test("export: one row per run, real start times, waits, decisions, and nothing private", (t) => {
+// A machine that measures since `since`, with no usable database unless one is given.
+const configure = (dir, { user = "user-1", machine = "m1", since = at(-9999), env = "TESSERA_DB_URL=postgres://x:y@127.0.0.1:1/none\n" } = {}) => {
+  mkdirSync(join(dir, "m"), { recursive: true });
+  writeFileSync(join(dir, "m", "config.json"), JSON.stringify({ user, machine, since }));
+  writeFileSync(join(dir, "m", "db.env"), env);
+};
+const touch = (path) => { const t = new Date(Date.now() + 5000); utimesSync(path, t, t); };
+
+test("collect: one row per run, real start times, waits, decisions, and nothing private", (t) => {
   const { dir, run } = sandbox(t);
   logs(dir);
-  assert.notEqual(run(["export"]).status, 0, "needs init first");
-  assert.notEqual(run(["init", "--user", "a@b.c"]).status, 0, "an email isn't a pseudonym");
-  assert.equal(run(["init", "--user", "user-1", "--machine", "m1"]).status, 0);
-  const r = run(["export"]);
-  assert.equal(r.status, 0, r.stderr);
+  configure(dir);
+  const r = run(["collect"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the next collect loads them/, "no database: the sessions are saved");
 
   const { text, rows } = rowsOf(dir);
   assert.ok(!/SECRET|someone|npm test|class C/.test(text), "no prompt, path, command or report text");
@@ -143,48 +150,79 @@ test("export: one row per run, real start times, waits, decisions, and nothing p
   assert.deepEqual(rows.filter((x) => x.table === "blockers").map((b) => [b.subtasks, b.trigger, b.triage_class]), [[["SHOP-3"], "faulty_test", "C"]]);
   assert.deepEqual(rows.filter((x) => x.table === "findings").map((f) => [f.kind, f.decision]), [["rule", "fixed"], ["judgement", "kept"]]);
 
-  // Same logs again: same rows. Logs deleted: earlier exports stay, and a copy doesn't take over the old session.
-  run(["export"]);
-  assert.equal(rowsOf(dir).text, text);
+  // Logs deleted: what was read stays, and a copy doesn't take over the old session.
   const project = join(dir, "projects", "-home-someone-shop");
   rmSync(join(project, "s1.jsonl")); rmSync(join(project, "s1"), { recursive: true });
-  assert.equal(run(["export"]).status, 0);
+  touch(join(project, "s2.jsonl"));
+  run(["collect"]);
   const after = rowsOf(dir).rows;
   assert.equal(after.length, rows.length);
   assert.equal(mins(after.find((x) => x.id === "main:s2")), 2);
 });
 
-test("collect without a database: the export is there, the exit code says it wasn't loaded", (t) => {
+test("collect starts empty: runs that ended before the setup are left out, also from a copy", (t) => {
   const { dir, run } = sandbox(t);
   logs(dir);
-  run(["init", "--user", "user-1"]);
-  const r = run(["collect"]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /Run load later/);
-  assert.ok(rowsOf(dir).rows.length > 0);
+  configure(dir, { since: at(55) });
+  run(["collect"]);
+  assert.deepEqual(rowsOf(dir).rows.map((r) => r.id), ["main:s2"]);
 });
 
-test("database: loading twice adds nothing, two machines fit together, overlaps count once", { skip: !process.env.METRICS_TEST_DB && "set METRICS_TEST_DB=1" }, (t) => {
+test("setup adds one hook, keeps the other settings, and leaves broken settings alone", (t) => {
+  const { dir, run } = sandbox(t);
+  const settings = join(dir, "settings.json");
+  assert.match(run(["setup"]).stderr, /choose a pseudonym/);
+  assert.notEqual(run(["setup", "--user", "a@b.c"]).status, 0, "an email isn't a pseudonym");
+  configure(dir);
+  writeFileSync(settings, "{ broken");
+  assert.notEqual(run(["setup"]).status, 0);
+  assert.equal(readFileSync(settings, "utf8"), "{ broken");
+  const other = { hooks: [{ type: "command", command: "echo bye" }] };
+  writeFileSync(settings, JSON.stringify({ theme: "dark", hooks: { Stop: [other], SessionEnd: [other] } }));
+  for (let i = 0; i < 2; i++) run(["setup"]); // the database is unreachable here, the hook is still there
+  const s = JSON.parse(readFileSync(settings, "utf8"));
+  assert.equal(s.theme, "dark");
+  assert.deepEqual([s.hooks.Stop, s.hooks.SessionEnd.length, s.hooks.SessionEnd[0]], [[other], 2, other]);
+  assert.match(s.hooks.SessionEnd[1].hooks[0].command, /metrics\.mjs" collect --background$/);
+});
+
+test("the hook returns at once and collects in the background", async (t) => {
+  const { dir, run } = sandbox(t);
+  assert.equal(run(["collect", "--background"]).status, 0, "not set up: silent");
+  logs(dir);
+  configure(dir);
+  const start = Date.now();
+  assert.equal(run(["collect", "--background"]).status, 0);
+  assert.ok(Date.now() - start < 1500, "within SessionEnd's default time limit");
+  const log = () => { try { return readFileSync(join(dir, "m", "collect.log"), "utf8"); } catch { return ""; } };
+  for (let i = 0; i < 300 && !/next collect/.test(log()); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(rowsOf(dir).rows.filter((x) => x.table === "runs").length, 6);
+});
+
+test("database: collecting twice adds nothing, two machines fit together, overlaps count once", { skip: !process.env.TESSERA_DB_TEST && "set TESSERA_DB_TEST=1" }, (t) => {
   const a = sandbox(t), b = sandbox(t);
+  const local = "TESSERA_DB_PASSWORD=test\nTESSERA_DB_PORT=5544\n";
   logs(a.dir); logs(b.dir, { agentSuffix: "b" });
-  a.run(["init", "--user", "user-1", "--machine", "m1"]); b.run(["init", "--user", "user-2", "--machine", "m2"]);
-  a.run(["export"]); b.run(["export"]);
-  writeFileSync(join(a.dir, "m", "db.env"), "METRICS_DB_PASSWORD=test\nMETRICS_DB_PORT=5544\n");
-  const compose = (...args) => spawnSync("docker", ["compose", "-f", join(SCRIPT, "..", "compose.yaml"), ...args], { encoding: "utf8", env: { ...a.env, METRICS_DB_PASSWORD: "test", METRICS_DB_PORT: "5544" } });
+  configure(a.dir, { env: local });
+  configure(b.dir, { user: "user-2", machine: "m2", env: "TESSERA_DB_URL=postgres://metrics:test@127.0.0.1:5544/metrics\n" });
+  const compose = (...args) => spawnSync("docker", ["compose", "-f", join(SCRIPT, "..", "compose.yaml"), ...args], { encoding: "utf8", env: { ...a.env, TESSERA_DB_PASSWORD: "test", TESSERA_DB_PORT: "5544" } });
   t.after(() => compose("down", "-v"));
   const sql = (q) => compose("exec", "-T", "db", "psql", "-U", "metrics", "-d", "metrics", "-Atc", q).stdout.trim();
 
-  assert.match(a.run(["load"]).stderr, /start it with up/);
-  assert.equal(a.run(["up"]).status, 0);
-  for (let i = 0; i < 2; i++) { const r = a.run(["load"]); assert.equal(r.status, 0, r.stderr); }
+  assert.match(a.run(["check"]).stdout, /^MISSING\t.*\tauto: .*setup --user/);
+  const first = a.run(["collect"]); // starts the stopped database by itself
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(a.run(["setup"]).status, 0);
+  assert.match(a.run(["check"]).stdout, /^OK\t/);
+  touch(join(a.dir, "projects", "-home-someone-shop", "s2.jsonl"));
+  assert.equal(a.run(["collect"]).status, 0);
   assert.equal(sql("select count(*) from runs"), "6");
   assert.equal(sql("select lead_min, agents_min, build_min, tickets_min, review_min, implementer_runs, blockers, review_rounds from story_metrics"), "45.0|38.0|30.0|3.0|5.0|2|1|1");
   assert.equal(sql("select rework_pct, parallelism from epic_metrics"), "|1.00");
 
-  const url = { METRICS_DATABASE_URL: "postgres://metrics:test@127.0.0.1:5544/metrics" };
-  const r = a.run(["load", join(b.dir, "m", "export")], url);
+  const r = b.run(["collect"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(sql("select count(*), count(distinct machine), count(distinct \"user\") from runs"), "12|2|2");
-  assert.match(a.run(["report", "stories", "--project", "shop"], url).stdout, /SHOP-2/);
+  assert.match(b.run(["report", "stories", "--project", "shop"]).stdout, /SHOP-2/);
   assert.notEqual(a.run(["report", "--project", "x' or 1=1"]).status, 0);
 });

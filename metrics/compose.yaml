@@ -1,15 +1,16 @@
 # Tessera's metrics database. Its own project and volume, reachable from this machine only.
-# Started by `node metrics.mjs up`, which creates the password outside the repository.
+# Set up by `node metrics.mjs setup`, which creates the password outside the repository.
 name: tessera-metrics
 services:
   db:
     image: postgres:18
+    restart: unless-stopped
     environment:
       POSTGRES_USER: metrics
       POSTGRES_DB: metrics
-      POSTGRES_PASSWORD: ${METRICS_DB_PASSWORD:?run node metrics.mjs up}
+      POSTGRES_PASSWORD: ${TESSERA_DB_PASSWORD:?run node metrics.mjs setup}
     ports:
-      - "127.0.0.1:${METRICS_DB_PORT:-5433}:5432"
+      - "127.0.0.1:${TESSERA_DB_PORT:-5433}:5432"
     volumes:
       - data:/var/lib/postgresql
     healthcheck:
