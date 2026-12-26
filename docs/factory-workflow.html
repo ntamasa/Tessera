@@ -21,8 +21,9 @@
   .lead { font-size:10.4pt; }
   code { white-space:nowrap; }
   table.cmd code { white-space:normal; }
+  table.cmd td, table.labels td { padding:.9mm 2mm .9mm 0; line-height:1.35; }
   table.tight td { padding:1.05mm 2mm 1.05mm 0; }
-  table.triggers td { padding:.8mm 2mm .8mm 0; }
+  table.triggers td { padding:.5mm 2mm .5mm 0; line-height:1.34; }
   code, .mono { font-family:Consolas, "Cascadia Mono", monospace; font-size:8.6pt; background:#f1f3f6; padding:0 3px; border-radius:3px; }
   table { width:100%; border-collapse:collapse; margin:1mm 0 3mm; font-size:8.8pt; }
   th { text-align:left; font-weight:600; color:var(--muted); font-size:7.8pt; text-transform:uppercase; letter-spacing:.5px;
@@ -107,7 +108,7 @@
   <li><b>Happy path:</b> intent → design → spec → tickets → implement → PR → review → gate merges into the epic branch. When every story of the epic is merged, the epic goes through one final PR into <code>develop</code>. The factory agent runs the plan row without stopping; run by hand, each skill asks <i>Start / Later</i> for the next one.</li>
   <li><b>Build:</b> <code>to-implement</code> starts one implementer per ready story, all in parallel, each in its own worktree. It runs exactly the commands in each ticket's <b>Verify</b> block: the affected tests per slice, the whole suite, lint and build at the end of each subtask, every e2e test at the end of the story. Each one reports back <b>DONE</b> (all green, pushed, on to <code>to-pr</code>) or <b>BLOCKED</b>.</li>
   <li><b>Build loop:</b> <code>to-implement</code> hands a <b>BLOCKED</b> report to <code>spec-triage</code>, which classifies it from the evidence: <b>A·B</b> (spec gap or ambiguity) → <code>to-spec</code>, then <code>to-tickets</code>; <b>C</b> (spec clear, the ticket didn't carry it) → <code>to-tickets</code> only. Then the implementer resumes on the same branch.</li>
-  <li><b>Review loop:</b> a blocking finding or a red CI goes to <code>review-triage</code>: <b>D</b> (design wrong) → <code>to-design</code>, <b>S</b> (spec wrong) → <code>to-spec</code>, <b>F</b> (code wrong) → <code>to-tickets</code>. Each ends in <code>to-tickets</code>. <b>X</b> (reviewer wrong) is dismissed; <b>J</b> (judgement call) is fixed or kept, as triage decides. The fix is built as a new <code>Fix:</code> subtask (or <code>Change:</code> story), then <i>every</i> reviewer runs again.</li>
+  <li><b>Review loop:</b> a blocking finding or a red CI goes to <code>review-triage</code>: <b>D</b> (design wrong) → <code>to-design</code>, <b>S</b> (spec wrong) → <code>to-spec</code>, <b>F</b> (code wrong) → <code>to-tickets</code>. Each ends in <code>to-tickets</code>. <b>X</b> (reviewer wrong) is dismissed; <b>J</b> (judgement call) is fixed or kept, as triage decides. The fix is built as a new <code>Fix:</code> subtask (or <code>Change:</code> story), then <i>every</i> reviewer runs again. Judgement findings alone start at most one such round per PR.</li>
   <li><b>Merge:</b> reviewers only post verdict comments. The merge gate (a GitHub Action) reads them and merges once all passed on the same head and CI is green, waiting for you only if the PR needs human review. Each merge sends Tessera back to <code>to-implement</code> for the stories that were waiting.</li>
 </ul>
 </div>
@@ -127,6 +128,7 @@
   <tr><td>PR opened</td><td class="n"><code>to-review</code> starts the reviewers in the PR's marker in parallel (only one ui-ux at a time). Each posts its verdict comment tied to the head SHA.</td><td class="n">Always code, spec, tests, security; + ui-ux if UI changed</td></tr>
   <tr><td>Any finding or CI failure</td><td class="n">PR loop +1 → <code>review-triage</code> (F / S / D / X / J) → design / spec / tickets → <code>to-implement</code> builds the fix → all reviewers again.</td><td class="n">&gt; 5 loops → <code>factory-stopped</code></td></tr>
   <tr><td>All findings X or J</td><td class="n">Reason replied in the finding's thread, resolved. Those reviewers re-run: accept or dispute.</td><td class="n">One dispute; the second decision is final</td></tr>
+  <tr><td>Only judgement findings (J) left</td><td class="n">One round per PR fixes or keeps them all together (label <code>factory-judgement-done</code>). After it, new ones no longer block: the reviewer passes, and each thread is closed with the reason.</td><td class="n">Rule findings and your comments always count</td></tr>
   <tr><td>You comment on a PR</td><td class="n">The factory agent triages each: fixed + resolved, or answered.</td><td class="n">No loop count</td></tr>
   <tr><td>Diff matches H1–H4</td><td class="n"><code>needs-human-review</code> label. The gate waits until you review and add <code>human-approved</code>.</td><td class="n">Never on a feature's final PR</td></tr>
   <tr><td>All reviewers PASS on the same head</td><td class="n">Merge gate merges (CI green, up to date, no conflict, approved if needed) → story → Done.</td><td class="n">Gate runs on comments, PR events, every 30 min</td></tr>
@@ -239,7 +241,7 @@
   <tr><td>S</td><td class="n">Spec wrong or silent → <code>to-spec</code> → <code>to-tickets</code></td></tr>
   <tr><td>D</td><td class="n">Design wrong → <code>to-design</code> → spec → tickets</td></tr>
   <tr><td>X</td><td class="n">Finding wrong (clear evidence) → dismissed</td></tr>
-  <tr><td>J</td><td class="n">Judgement call → fixed or kept, triage decides</td></tr>
+  <tr><td>J</td><td class="n">Judgement call → fixed or kept, triage decides. Alone, they get one round per PR</td></tr>
 </table>
 </div>
 </div>
@@ -332,12 +334,13 @@
   <tr><td><code>node ~/.claude/metrics/metrics.mjs report</code></td><td class="n">see the run metrics</td></tr>
 </table>
 <h3>Labels</h3>
-<table>
+<table class="labels">
   <tr><td style="width:44%"><code>factory</code></td><td class="n">opened by Tessera, the gate watches it</td></tr>
   <tr><td><code>needs-human-review</code></td><td class="n">matched H1–H4</td></tr>
   <tr><td><code>human-approved</code></td><td class="n">you reviewed it (removed on every new push)</td></tr>
   <tr><td><code>factory-loops-n</code></td><td class="n">loop count (PR, or a Jira subtask)</td></tr>
   <tr><td><code>factory-stopped</code></td><td class="n">loop cap hit, a human finishes it</td></tr>
+  <tr><td><code>factory-judgement-done</code></td><td class="n">the PR had its one judgement round, judgement findings no longer block</td></tr>
 </table>
 <h3>Known limits</h3>
 <ul>

@@ -110,7 +110,7 @@ flowchart TB
 - **Happy path:** intent → design → spec → tickets → implement → PR → review → gate merges into the epic branch. When every story of the epic is merged, the epic goes through one final PR into `develop`. The factory agent runs the plan row without stopping; run by hand, each skill asks *Start / Later* for the next one.
 - **Build:** `to-implement` starts one implementer per ready story, all in parallel, each in its own worktree. It runs exactly the commands in each ticket's **Verify** block: the affected tests per slice, the whole suite, lint and build at the end of each subtask, every e2e test at the end of the story. Each one reports back **DONE** (all green, pushed, on to `to-pr`) or **BLOCKED**.
 - **Build loop:** `to-implement` hands a **BLOCKED** report to `spec-triage`, which classifies it from the evidence: **A·B** (spec gap or ambiguity) → `to-spec`, then `to-tickets`; **C** (spec clear, the ticket didn't carry it) → `to-tickets` only. Then the implementer resumes on the same branch.
-- **Review loop:** a blocking finding or a red CI goes to `review-triage`: **D** (design wrong) → `to-design`, **S** (spec wrong) → `to-spec`, **F** (code wrong) → `to-tickets`. Each ends in `to-tickets`. **X** (reviewer wrong) is dismissed; **J** (judgement call) is fixed or kept, as triage decides. The fix is built as a new `Fix:` subtask (or `Change:` story), then *every* reviewer runs again.
+- **Review loop:** a blocking finding or a red CI goes to `review-triage`: **D** (design wrong) → `to-design`, **S** (spec wrong) → `to-spec`, **F** (code wrong) → `to-tickets`. Each ends in `to-tickets`. **X** (reviewer wrong) is dismissed; **J** (judgement call) is fixed or kept, as triage decides. The fix is built as a new `Fix:` subtask (or `Change:` story), then *every* reviewer runs again. Judgement findings alone start at most one such round per PR.
 - **Merge:** reviewers only post verdict comments. The merge gate (a GitHub Action) reads them and merges once all passed on the same head and CI is green, waiting for you only if the PR needs human review. Each merge sends Tessera back to `to-implement` for the stories that were waiting.
 
 ---
@@ -129,6 +129,7 @@ flowchart TB
 | PR opened | `to-review` starts the reviewers in the PR's marker in parallel (only one ui-ux at a time). Each posts its verdict comment tied to the head SHA. | Always code, spec, tests, security; + ui-ux if UI changed |
 | Any finding or CI failure | PR loop +1 → `review-triage` (F / S / D / X / J) → design / spec / tickets → `to-implement` builds the fix → all reviewers again. | > 5 loops → `factory-stopped`, a human finishes it |
 | Every finding dismissed (X) or kept (J) | Each finding is a review thread: the reason is replied there and the thread resolved (fixed ones are resolved once the fix is pushed). Only those reviewers re-run (same head): accept, or dispute in the thread with new evidence. | One dispute per finding; the second decision is final |
+| Only judgement findings (J) left | One round per PR fixes or keeps them all together (label `factory-judgement-done`). After it, new ones no longer block: the reviewer passes, and each thread is closed with the reason. | Rule findings and your comments always count |
 | You comment on a PR | The factory agent sends each comment to `review-triage` like a finding (your word is the decision): fixed and its thread resolved, or answered with the reason. | Doesn't count toward the loop cap |
 | Diff matches H1–H4 | `needs-human-review` label. The gate waits until you review and add `human-approved`. | Never on a feature's final PR |
 | All reviewers PASS on the same head | Merge gate merges (CI green, up to date, no conflict, approved if needed) → story → Done. | Gate runs on comments, PR events, every 30 min |
@@ -302,7 +303,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 | S | Spec wrong or silent → `to-spec` → `to-tickets` |
 | D | Design wrong → `to-design` → spec → tickets |
 | X | Finding wrong (clear evidence) → dismissed, reason replied in its thread |
-| J | Judgement call → triage fixes it (`Fix:`) or keeps the code, reason replied in its thread |
+| J | Judgement call → triage fixes it (`Fix:`) or keeps the code, reason replied in its thread. Alone, they get one round per PR |
 
 ---
 
@@ -394,6 +395,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 | `human-approved` | you reviewed it (removed on every new push) |
 | `factory-loops-n` | loop count (PR, or a Jira subtask) |
 | `factory-stopped` | loop cap hit, a human finishes it |
+| `factory-judgement-done` | the PR had its one judgement round, judgement findings no longer block |
 
 ### Known limits
 
