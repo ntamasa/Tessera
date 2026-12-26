@@ -19,11 +19,12 @@ Each item: check it. In `check` mode, record the result and go on. Otherwise, if
    Missing: "This project has no GitHub repository. Create one?", options "Create private repo" (`gh repo create <folder name> --private --source . --remote origin --push`) and "Stop" (tell the user to add a remote).
 3. **Target branch `develop`** on the remote: `git ls-remote --exit-code --heads origin develop`.
    Missing: "There's no develop branch on GitHub. Create it from <default branch>?", options "Create develop" (`git push origin origin/<default>:refs/heads/develop`) and "Stop". The factory always integrates into `develop` (`~/.claude/references/branches.md`).
-4. **Labels:** `gh label list --json name`. Needs `factory`, `needs-human-review`, `human-approved`, `factory-stopped`. Missing ones are created without asking (labels change no code):
+4. **Labels:** `gh label list --json name`. Needs `factory`, `needs-human-review`, `human-approved`, `factory-stopped`, `factory-judgement-done`. Missing ones are created without asking (labels change no code):
    - `gh label create factory --force --color 5319E7 --description "Made by the AI factory"`
    - `gh label create needs-human-review --force --color B60205 --description "Never merged without human-approved"`
    - `gh label create human-approved --force --color 0E8A16 --description "Reviewed by a human; removed on every new push"`
    - `gh label create factory-stopped --force --color 000000 --description "Loop cap hit: a human finishes it, the gate never merges it"`
+   - `gh label create factory-judgement-done --force --color C5DEF5 --description "Had its one judgement round: judgement findings no longer block"`
    (`factory-loops-<n>` labels are created on the fly by `gh pr edit --add-label`.)
 5. **Actions enabled:** `gh api repos/{owner}/{repo}/actions/permissions --jq .enabled` is `true`. Missing: tell the user to enable Actions in the repo's Settings → Actions. Don't change repo settings yourself.
 6. **Gate token:** `gh secret list --json name` includes `FACTORY_GATE_TOKEN`. Missing: the gate does nothing without it. Tell the user to:

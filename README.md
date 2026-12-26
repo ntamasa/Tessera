@@ -23,7 +23,7 @@ Tessera is a set of Claude Code **skills** and **subagents** in `~/.claude`. You
 
 | Phase | Runs | Produces | Your part |
 |---|---|---|---|
-| Plan | the **factory** agent runs `intent` → `to-design` (if UI) → `to-spec` → `to-tickets`. Spec and tickets: **spec-writer** / **ticket-writer** agents (Opus 5.5, high) | intent.md, design files, spec.md, business rules, Jira epic / stories / subtasks | Answer the questions. Accept the prototype. |
+| Plan | the **factory** agent runs `intent` → `to-design` (if UI) → `to-spec` → `to-tickets`. Spec and tickets: **spec-writer** / **ticket-writer** agents (Opus 5.5, high), drafts checked by the **ticket-checker** (Sonnet 5.6, low) | intent.md, design files, spec.md, business rules, Jira epic / stories / subtasks | Answer the questions. Accept the prototype. |
 | Build | `to-implement` + one **implementer** agent per story | One branch per story, built test-first: a red test commit, then a green code commit per slice | Answer the open question when a blocker needs a spec change. |
 | Review | `to-pr`, `to-review` + 4–5 **reviewer** agents | PRs, each reviewer's verdict as a PR comment | Answer spec or design questions a finding raises. Review risky (H1–H4) PRs. |
 | Merge | Merge gate (GitHub Action), `planning-cleanup` | Stories merged into the epic branch, then the epic merged into `develop`. Jira set to Done. | Add `human-approved` when asked. Finish stopped PRs. |
@@ -38,17 +38,17 @@ Tessera is a set of Claude Code **skills** and **subagents** in `~/.claude`. You
 
 Tessera installs into your Claude Code user folder, `~/.claude` (Windows: `C:\Users\<you>\.claude`), so it works in every project.
 
-1. **Prerequisites:** [Claude Code](https://claude.com/claude-code), logged in with a claude.ai account (`/login`; the design reviews need it), and git. Everything else (Node.js, GitHub CLI, Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin) `/setup-factory` installs or tells you how to.
-2. **Copy the files** of this repository into `~/.claude`, keeping the folders: `agents/`, `hooks/`, `references/`, `skills/` and `docs/`. Files with the same name are replaced, everything else in `~/.claude` stays.
+1. **Prerequisites:** [Claude Code](https://claude.com/claude-code), logged in with a claude.ai account (`/login`; the design reviews need it), git, and Docker (the run metrics' database). Everything else (Node.js, GitHub CLI, Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin) `/setup-factory` installs or tells you how to.
+2. **Copy the files** of this repository into `~/.claude`, keeping the folders: `agents/`, `hooks/`, `references/`, `skills/`, `docs/`, `optional/` and `metrics/`. Files with the same name are replaced, everything else in `~/.claude` stays.
 
    ```sh
    git clone https://github.com/ntamasa/Tessera.git
-   cp -r Tessera/agents Tessera/hooks Tessera/references Tessera/skills Tessera/docs ~/.claude/
+   cp -r Tessera/agents Tessera/hooks Tessera/references Tessera/skills Tessera/docs Tessera/optional Tessera/metrics ~/.claude/
    ```
 
 3. **CLAUDE.md:** paste the content of this repository's `CLAUDE.md` into your own `~/.claude/CLAUDE.md` (create it if you have none). It holds the rules every session follows, such as the commit format in `references/commits.md`.
 4. **Restart Claude Code**, so it loads the new skills and agents.
-5. **Per project:** open the project and run `/setup-factory`. It checks the machine and the project, fixes the agents' guard-hook path for your machine, installs what it can, runs `/jira-setup` and `/github-setup`, and lists the steps only you can do (Jira API token, GitHub token). `/setup-factory check` only reports. Details: [One-time project setup](#one-time-project-setup).
+5. **Per project:** open the project and run `/setup-factory`. It checks the machine and the project, installs what it can, runs `/jira-setup` and `/github-setup`, and lists the steps only you can do (Jira API token, GitHub token). `/setup-factory check` only reports. Details: [One-time project setup](#one-time-project-setup).
 
 Then start with `claude --agent factory` and type what you need.
 
@@ -60,7 +60,7 @@ Then start with `claude --agent factory` and type what you need.
 flowchart TB
   subgraph PLAN["PLAN · the factory agent runs this row"]
     direction LR
-    intent["intent · YOU<br/>intent.md"] --> design["to-design · YOU<br/>only if UI changes"] --> spec["to-spec · YOU<br/>spec-writer · Opus"] --> tickets["to-tickets<br/>ticket-writer · Opus"]
+    intent["intent · YOU<br/>intent.md"] --> design["to-design · YOU<br/>only if UI changes"] --> spec["to-spec · YOU<br/>spec-writer · Opus"] --> tickets["to-tickets<br/>ticket-writer · Opus<br/>ticket-checker · Sonnet"]
     intent -. "no UI → straight to spec" .-> spec
   end
   subgraph BUILD
@@ -108,9 +108,9 @@ flowchart TB
 ### How to read it
 
 - **Happy path:** intent → design → spec → tickets → implement → PR → review → gate merges into the epic branch. When every story of the epic is merged, the epic goes through one final PR into `develop`. The factory agent runs the plan row without stopping; run by hand, each skill asks *Start / Later* for the next one.
-- **Build:** `to-implement` starts one implementer per ready story, all in parallel, each in its own worktree. Each one reports back **DONE** (pushed, on to `to-pr`) or **BLOCKED**.
-- **Build loop:** `to-implement` hands a **BLOCKED** report to `spec-triage`, which classifies it from the evidence: **A·B** (spec gap or ambiguity) → `to-spec`, then `to-tickets`; **C** (spec clear, the ticket didn't carry it) → `to-tickets` only. Then the implementer resumes on the same branch.
-- **Review loop:** a blocking finding or a red CI goes to `review-triage`: **D** (design wrong) → `to-design`, **S** (spec wrong) → `to-spec`, **F** (code wrong) → `to-tickets`. Each ends in `to-tickets`. **X** (reviewer wrong) is dismissed; **J** (judgement call) is fixed or kept, as triage decides. The fix is built as a new `Fix:` subtask (or `Change:` story), then *every* reviewer runs again.
+- **Build:** `to-implement` starts one implementer per ready story, all in parallel, each in its own worktree. It runs exactly the commands in each ticket's **Verify** block: the affected tests per slice, the whole suite, lint and build at the end of each subtask, every e2e test at the end of the story. Each one reports back **DONE** (all green, pushed, on to `to-pr`) or **BLOCKED**.
+- **Build loop:** `to-implement` hands a **BLOCKED** report to `spec-triage`, which classifies it from the evidence: **A·B** (spec gap or ambiguity) → `to-spec`, then `to-tickets`; **C** (spec clear, the ticket didn't carry it) → `to-tickets` only. Then the implementer resumes on the same branch. If its own red test was wrong, it keeps its half-built work, waits for the decision and goes on itself: it corrects the test exactly as the ticket now says, and shows it red again.
+- **Review loop:** a blocking finding or a red CI goes to `review-triage`: **D** (design wrong) → `to-design`, **S** (spec wrong) → `to-spec`, **F** (code wrong) → `to-tickets`. Each ends in `to-tickets`. **X** (reviewer wrong) is dismissed; **J** (judgement call) is fixed or kept, as triage decides. The fix is built as a new `Fix:` subtask (or `Change:` story), then *every* reviewer runs again. Judgement findings alone start at most one such round per PR.
 - **Merge:** reviewers only post verdict comments. The merge gate (a GitHub Action) reads them and merges once all passed on the same head and CI is green, waiting for you only if the PR needs human review. Each merge sends Tessera back to `to-implement` for the stories that were waiting.
 
 ---
@@ -122,13 +122,14 @@ flowchart TB
 | In the factory session you type "…", or you run `/intent "…"` | Grilling on the business reason, scope, constraints and success criteria → `intent.md`. It judges whether the UI changes and goes on to `to-design` or `to-spec` (`/intent` asks Start or Later first). If unsure, it asks you. | Never changed automatically: if it's wrong later, you run `intent-revise` |
 | Intent changes the UI | `to-design`: grill → design screens → publish an HTML prototype → you accept → screenshots + `design-changes.md` → commit on `plan/<feature>`. | No design files yet → `design-baseline` documents the current UI first |
 | Design accepted, or no UI | `to-spec` relays for its **spec-writer** agent (Opus 5.5, high): it reads the codebase, grills business gaps and technical decisions → `spec.md` (B#, R#, technical design) + `docs/business-rules.md` → commit. A decision that changes the UI **pauses** it: `to-design` runs to the end (you accept, it commits), then the spec continues. | Never runs alongside `to-design` |
-| Spec written | `to-tickets` checks Jira; its **ticket-writer** agent (Opus 5.5, high) writes epic, stories (max 3 points), subtasks → Jira. Renames `plan/` to `epic/<KEY>-…` (or `bug/…`) and pushes it. | Gap in the spec → offers `to-spec` with the change request |
+| Spec written | `to-tickets` checks Jira; its **ticket-writer** agent (Opus 5.5, high) drafts epic, stories (max 3 points) and subtasks → the **ticket-checker** (Sonnet 5.6, low) looks for gaps → the same ticket-writer fixes them (max 2 rounds) → Jira. Before that, the dry run shows the longest chain of stories; if it's over half of them, every blocker on it is checked again. Renames `plan/` to `epic/<KEY>-…` (or `bug/…`) and pushes it. | Gap in the spec → offers `to-spec` with the change request |
 | Tickets published | `to-implement`: one Haiku **implementer** per *ready* story, all in parallel, each in its own worktree. Story → In Progress. | Ready = every blocking story is Done |
 | Implementer reports **DONE** | Subtasks → Done, branch pushed, story → In Review → `to-pr` opens the story PR → `to-review`. | Bug: final PR straight to `develop` |
-| Implementer reports **BLOCKED** | Loop count +1 (Jira label `factory-loops-n`) → `spec-triage` → A/B: `to-spec` revise → `to-tickets` update; C: `to-tickets` only → implementer resumes. | > 5 loops on a subtask → `factory-stopped` |
+| Implementer reports **BLOCKED** | Loop count +1 (Jira label `factory-loops-n`) → `spec-triage` → A/B: `to-spec` revise → `to-tickets` update; C: `to-tickets` only → implementer resumes. A wrong red test: the same implementer waits with its work and corrects the test as the ticket says. | > 5 loops on a subtask → `factory-stopped` |
 | PR opened | `to-review` starts the reviewers in the PR's marker in parallel (only one ui-ux at a time). Each posts its verdict comment tied to the head SHA. | Always code, spec, tests, security; + ui-ux if UI changed |
 | Any finding or CI failure | PR loop +1 → `review-triage` (F / S / D / X / J) → design / spec / tickets → `to-implement` builds the fix → all reviewers again. | > 5 loops → `factory-stopped`, a human finishes it |
 | Every finding dismissed (X) or kept (J) | Each finding is a review thread: the reason is replied there and the thread resolved (fixed ones are resolved once the fix is pushed). Only those reviewers re-run (same head): accept, or dispute in the thread with new evidence. | One dispute per finding; the second decision is final |
+| Only judgement findings (J) left | One round per PR fixes or keeps them all together (label `factory-judgement-done`). After it, new ones no longer block: the reviewer passes, and each thread is closed with the reason. | Rule findings and your comments always count |
 | You comment on a PR | The factory agent sends each comment to `review-triage` like a finding (your word is the decision): fixed and its thread resolved, or answered with the reason. | Doesn't count toward the loop cap |
 | Diff matches H1–H4 | `needs-human-review` label. The gate waits until you review and add `human-approved`. | Never on a feature's final PR |
 | All reviewers PASS on the same head | Merge gate merges (CI green, up to date, no conflict, approved if needed) → story → Done. | Gate runs on comments, PR events, every 30 min |
@@ -157,12 +158,13 @@ sequenceDiagram
   You->>P: claude --agent factory "…"
   P-->>You: grilling: intent · design · spec questions
   You->>P: answers · accept prototype
+  P->>P: tickets: ticket-checker · longest story chain checked
   P->>J: publish epic · stories · subtasks
   P->>TI: start
   TI->>J: story → In Progress
   TI->>I: start agent ×N (story, branch, base)
   I->>J: read tickets (read-only)
-  I->>I: per slice: red test commit → green code commit
+  I->>I: per slice: red test commit → green code commit (affected tests)
   rect rgb(255, 241, 242)
     Note over You,G: LOOP · BLOCKED (max 5 per subtask)
     I-->>TI: REPORT: BLOCKED + all open questions
@@ -170,15 +172,16 @@ sequenceDiagram
     P-->>You: A·B: to-spec asks you the open question
     P->>J: update tickets (new Change: if Done)
     TI->>I: resume (merge container first)
+    TI->>I: or, wrong red test: approve the fix → same agent goes on
   end
-  I-->>TI: REPORT: DONE
+  I-->>TI: REPORT: DONE (whole suite + e2e green)
   TI->>J: subtasks Done · story In Review
   TI->>R: push branch · to-pr KEYS
   R->>G: open story PR (factory label, reviewers)
   R->>RV: start reviewers in parallel
   RV->>G: PR comment: verdict + head SHA
   rect rgb(255, 241, 242)
-    Note over You,G: LOOP · BLOCKING FINDING OR CI RED (max 5 per PR)
+    Note over You,G: LOOP · BLOCKING FINDING OR CI RED (max 5 per PR, only judgement findings: 1)
     RV-->>R: REVIEW REPORT
     R->>P: review-triage → design / spec / tickets
     R->>TI: to-implement: build Fix: subtask
@@ -217,16 +220,25 @@ gitGraph
   checkout epic/BREW-100
   merge feature/BREW-101 id: "story PR 101"
   branch feature/BREW-105
+  checkout epic/BREW-100
+  branch feature/BREW-108
+  checkout feature/BREW-105
   commit id: "S2.1 red" type: REVERSE
+  checkout feature/BREW-108
+  commit id: "S3.1 red" type: REVERSE
+  checkout feature/BREW-105
   commit id: "S2.1 green" type: HIGHLIGHT
+  checkout feature/BREW-108
+  commit id: "S3.1 green" type: HIGHLIGHT
   checkout epic/BREW-100
   merge feature/BREW-105 id: "story PR 105"
+  merge feature/BREW-108 id: "story PR 108"
   commit id: "cleanup"
   checkout develop
   merge epic/BREW-100 id: "final PR → develop"
 ```
 
-The planning commits start on a local `plan/<feature>` branch; `to-tickets` renames it to `epic/<KEY>-…` and pushes it. `feature/BREW-105` starts only after BREW-101 is Done. Red commits (✕) hold only the test, green commits (■) the code.
+The planning commits start on a local `plan/<feature>` branch; `to-tickets` renames it to `epic/<KEY>-…` and pushes it. `feature/BREW-105` and `feature/BREW-108` start only after BREW-101 is Done, then both are built at the same time. Red commits (✕) hold only the test, green commits (■) the code.
 
 | Branch | Made by | Holds | Pushed |
 |---|---|---|---|
@@ -275,7 +287,7 @@ Temporary files exist only on the container branch. The cleanup commit on the fi
 ### Jira structure
 
 - **Epic**: one per intent. Holds the spec's objective, summary, constraints and technical design.
-- **Story**: one demoable *vertical* slice (data → API → UI → tests), never one layer. Every requirement is in exactly one story. **Max 3 story points** (scale 1, 2, 3; 5+ is split).
+- **Story**: one demoable *vertical* slice (data → API → UI → tests), never one layer. Every requirement is in exactly one story. **Max 3 story points** (scale 1, 2, 3; 5+ is split). Blocked by another story only if it builds on code, data or an API that story creates, with the reason written down, so more of them can be built at the same time.
 - **Subtask**: one step, one seam, one fresh coder session: goal, read first, files, exact names, tests (happy + negative, literal values), out of scope, done when.
 - **Bug**: replaces stories. Subtask 1 writes a failing reproduction test, subtask 2 fixes it without touching that test.
 
@@ -302,7 +314,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 | S | Spec wrong or silent → `to-spec` → `to-tickets` |
 | D | Design wrong → `to-design` → spec → tickets |
 | X | Finding wrong (clear evidence) → dismissed, reason replied in its thread |
-| J | Judgement call → triage fixes it (`Fix:`) or keeps the code, reason replied in its thread |
+| J | Judgement call → triage fixes it (`Fix:`) or keeps the code, reason replied in its thread. Alone, they get one round per PR |
 
 ---
 
@@ -312,22 +324,23 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 |---|---|---|
 | factory | your session's model | The conductor. Start a session with `claude --agent factory`: runs the plan phase, then the build, and shows only status lines. Its rules are its system prompt, so a long session never loses them. |
 | spec-writer | Opus 5.5 high | Writes or revises the spec and business rules for `to-spec`, grilling you through the relay. |
-| ticket-writer | Opus 5.5 high | Breaks the spec into epic, stories and subtasks and publishes them for `to-tickets`. |
+| ticket-writer | Opus 5.5 high | Breaks the spec into epic, stories and subtasks, with the exact test commands for each, fixes what the ticket-checker finds, and publishes them for `to-tickets`. Reads code, never runs any. |
+| ticket-checker | Sonnet 5.6 low | Checks the drafts through the implementer's eyes before publishing. Read only. |
 | installer | Haiku 5.5 | Installs or upgrades a tool a step needs (Node.js, Playwright, `designmd`…) and answers in one line, so installs stay out of your session. |
-| implementer | Haiku 5.5 | Builds the subtasks of one story with the `tdd` skill: red test commit, green code commit, whole suite green. Checks every subtask before coding and reports all open questions at once. |
+| implementer | Haiku 5.5 | Builds the subtasks of one story with the `tdd` skill: red test commit, green code commit. Whole suite green after every subtask, e2e green at the end of the story. Checks every subtask before coding and reports all open questions at once. |
 | reviewer-code | Sonnet 5.5 | Documented standards, fit with the spec's technical design, error handling. Fowler code smells as judgement findings. |
 | reviewer-spec | Sonnet 5.5 | Does the code do what the requirements and business rules say? Checks for missing, wrong and scope-creep behavior. |
-| reviewer-tests | Sonnet 5.5 | Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite and checks red before green. |
+| reviewer-tests | Sonnet 5.5 | Every requirement proven with literal values, negative cases, right seams and mocks, no weakened tests. Runs the suite, checks red before green, and compares every corrected red test with its ticket. |
 | reviewer-security | Opus 5.5 | Injection, XSS, authz / IDOR, data exposure, input limits, secrets, web settings, dependencies. Always escalates security features (H2). |
 | reviewer-ui-ux | Sonnet 5.5 | Runs the app with Playwright and compares every state with the design files. Checks flows, feedback and accessibility. Marks problems the design itself causes "(design)". |
 
-**The relay:** agents can't ask you anything themselves. The spec and ticket agents end every message with a `relay` block; `to-spec` / `to-tickets` ask you exactly those questions and send your answers back to the same agent, word for word (`references/relay.md`). They are agents because a skill's `model` setting is ignored when another skill calls it, and they work in your main checkout. The implementer and reviewers each run in their own git worktree. Reviewers are report-only: every finding blocks. A **rule** finding breaks a requirement, test proof, data safety, the design or a documented standard; a **judgement** finding (max 5) breaks nothing written but is worth changing. No nits. No evidence (`path:line` + quoted source), no finding.
+**The relay:** agents can't ask you anything themselves. The spec and ticket agents end every message with a `relay` block; `to-spec` / `to-tickets` ask you exactly those questions and send your answers back to the same agent, word for word (`references/relay.md`). The ticket check runs the same way: if it fails twice, you decide. They are agents because a skill's `model` setting is ignored when another skill calls it, and they work in your main checkout. The implementer and reviewers each run in their own git worktree. Reviewers are report-only. Every finding blocks, except judgement findings after the PR's one judgement round. A **rule** finding breaks a requirement, test proof, data safety, the design or a documented standard; a **judgement** finding (max 5) breaks nothing written but is worth changing. No nits. No evidence (`path:line` + quoted source), no finding.
 
 ### Hard guardrails (agent-guard hook)
 
 - No agent merges, approves, edits, closes or labels a PR. Only reviewers may comment.
-- Agents only *read* Jira. The orchestrators update it.
-- **Red-test lock:** while HEAD is a red commit (marked with a git note in `refs/notes/factory-red`), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test.
+- Agents only *read* Jira. The orchestrators update it. Only the ticket-writer publishes tickets, and it never runs tests, builds, installs or Docker.
+- **Red-test lock:** while HEAD is a red commit (marked with a git note in `refs/notes/factory-red`), its files can't be edited, and the commit can't be amended or soft-reset. You make the test pass by changing code, never the test. A wrong red test can be corrected once per approval: the ticket describes the correction, `to-implement` approves it, and the corrected test is a new red commit, locked again.
 
 ### Loop caps
 
@@ -354,7 +367,9 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 - **GitHub:** `/github-setup` → gh login, remote, a `develop` branch, labels, Actions on, the `FACTORY_GATE_TOKEN` secret (a fine-grained PAT with Contents + Pull requests read/write), a CI workflow on `pull_request`, and the merge gate workflow on the default branch *and* `develop` (you merge those PRs yourself).
 - **Repo:** `.gitignore` ignores `.claude/worktrees/`, and `.worktreeinclude` lists `.env`.
 - **Everything at once:** `/setup-factory` checks the machine and the project, installs what it can without asking (through the **installer** agent: Playwright + Chromium, `designmd`, the ui-ux-pro-max plugin; plus the repo files), runs `jira-setup` and `github-setup`, and lists the steps only you can do. `/setup-factory check` only reports.
+- **Run metrics:** `/setup-factory` adds the hooks that measure every agent run, and a Postgres database in Docker that keeps the numbers. Required, see section 8.
 - **Existing UI, no design files:** `/design-baseline` documents it as it is.
+- **Optional, agent panel:** `/setup-factory panel` installs a side panel with the running agents (status, model, context, estimated cost) and your usage limits. `/agent-panel` shows or hides it. Tessera works the same without it. Not tested on Windows. See section 9.
 
 ### Your role (the human)
 
@@ -370,7 +385,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 |---|---|
 | `claude --agent factory`, then "…" | start a feature or bug, run it all |
 | factory session: `continue`, path, key or `status` |\| key \| status]` | where things stand, continue one |
-| `/setup-factory [check]` | set up or check Tessera |
+| `/setup-factory [check \| panel]` | set up or check Tessera, or its optional agent panel |
 | `/intent "…"` | start step by step |
 | `/intent-revise <path> "…"` | change an intent |
 | `/to-design [intent]` | design the UI |
@@ -380,6 +395,7 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 | `/to-pr [keys \| --final EPIC]` | open PRs |
 | `/to-review [PRs]` | review open factory PRs |
 | `/planning-cleanup <PR>` | finish a final PR by hand |
+| `node ~/.claude/metrics/metrics.mjs report` | see the run metrics |
 
 ### Labels
 
@@ -390,8 +406,68 @@ When unsure, the rule applies. GitHub won't let you approve your own PR, so your
 | `human-approved` | you reviewed it (removed on every new push) |
 | `factory-loops-n` | loop count (PR, or a Jira subtask) |
 | `factory-stopped` | loop cap hit, a human finishes it |
+| `factory-judgement-done` | the PR had its one judgement round, judgement findings no longer block |
 
 ### Known limits
 
 - Parallel agents share one `.env`: the same database and ports. Tests that need exclusive resources can collide.
 - The gate never resolves merge conflicts.
+
+---
+
+## 8 · Run metrics
+
+Every factory run is measured, so you can see where the time goes and whether a change to Tessera made it faster. Claude Code hooks record each agent when it starts, runs a command and ends, and store it in a Postgres database in a container. No agent writes metrics, a hook takes about a tenth of a second, and an error in one can't stop a run.
+
+### What is recorded
+
+| Table | One row is | With |
+|---|---|---|
+| `runs` | one run of one agent | agent, model, project, epic, story, PR, start, end, result (DONE, BLOCKED, PASS, CHANGES, GAPS…) |
+| `commands` | one command, or one wait for an answer | kind (unit, e2e, build, Docker, git, waiting, your answers…), start, end, failed or not |
+| `blockers` | one reason an implementer stopped | subtasks, kind of reason, triage class (A, B or C) |
+| `findings` | one reviewer finding | PR, reviewer, rule or judgement, what happened to it |
+| `ticket_checks` | one publish of checked tickets | rounds, gaps found, fixed, dismissed and unverified, check failed or not |
+
+Only numbers, ids, times and categories: no prompts, code, commands or output, and nothing outside the factory's agents. The user and the machine are pseudonyms.
+
+### When
+
+- **An agent starts:** its row is in the database at once, as RUNNING. **It ends:** its end, result, commands, blockers and findings follow at once.
+- **The computer turns off or the terminal closes:** every finished agent is already stored. The one that was running keeps its start and its commands so far, and becomes INTERRUPTED.
+- **The database is down:** the rows wait in `~/.claude/tessera-metrics/sessions/`, and the next load picks them up.
+
+### Reports
+
+`node ~/.claude/metrics/metrics.mjs report` shows all of them, `report stories --project Brewlog` one.
+
+| Report | Shows |
+|---|---|
+| `stories` | per story: lead time, minutes of build, tickets, spec and review, implementer runs, blockers, review rounds. Agents running at the same time count once |
+| `epics` | rework (share of build, ticket and spec time after a story's first review) and parallelism (1 = one implementer at a time) |
+| `commands` | per agent: time in unit tests, e2e, build, Docker, waiting, and so on |
+| `blockers` | what stopped implementers: the cause (ticket gap, own test, only visible at runtime, environment, other), and the triage class (empty when unknown) |
+| `findings` | per PR and round: reviewer, rule or judgement, and what happened to it |
+| `gaps` | blockers caused by a gap in the ticket, per story: with and without the ticket check |
+| `checks` | per epic: what the ticket check found, how much was a false alarm (dismissed), its minutes, and the minutes lost to ticket gaps it missed |
+
+They are views over the five tables, so any SQL client works too. Times are measured, except for commands sent to the background: only their start is known. The kinds of commands and blockers are recognised from their wording: treat them as a good estimate. An unclear cause is `other`. Correct one by hand with `update blockers set cause = 'ticket_gap' where id = '…'`: loads keep it.
+
+### Setup
+
+- **Required, part of `/setup-factory`:** the factory doesn't start without it. It needs Docker, asks for a pseudonym, adds the hooks to `~/.claude/settings.json` and starts the database (localhost:5433 only). By hand: `node ~/.claude/metrics/metrics.mjs setup --user user-1`. Use the same pseudonym on each of your machines, and never a name or email.
+- **Several machines, one database:** put `TESSERA_DB_URL=postgres://user:password@host:5432/db?sslmode=require` (Postgres 16 or newer) into `~/.claude/tessera-metrics/db.env` on each machine before the setup. The local container isn't used then.
+- **Stop the database:** `node ~/.claude/metrics/metrics.mjs down` keeps the data. The next agent starts it again. Its password and port (`TESSERA_DB_PASSWORD`, `TESSERA_DB_PORT`) are in `db.env`.
+
+---
+
+## 9 · Optional: agent panel
+
+A side panel that shows the session's agents next to the chat: what each one is doing, its model, effort, context, estimated cost and running time, plus your 5-hour and weekly usage limits. Every agent type has its own Claude doll and color. It only displays, and uses no extra tokens: Tessera works the same without it.
+
+- **Install:** `/setup-factory` asks once, and installs nothing without your yes. `/setup-factory panel` brings the question back, and also updates or removes it. Copying `optional/` during the setup doesn't install it yet. Afterwards run `/reload-plugins` or restart Claude Code.
+- **Open:** `/agent-panel` shows or hides it. It opens by itself once per session, when the first agent starts, if the terminal is at least 144 columns wide.
+- **Keys:** `Ctrl+X Tab` enters the panel, and so does `Alt+A` if you let the setup add it to `~/.claude/keybindings.json`. ↑ / ↓ select an agent, Enter folds its last steps out or in, `Open` shows the agent in the main chat, where you can write to it, Esc goes back to the prompt.
+- **Customize:** `/config` has `autoOpen`, `animate`, `density` and `dollSize`. For your own dolls and colors, open `~/.claude/optional/agent-panel/docs/doll-picker.html` in a browser and save the downloaded file as `~/.claude/agent-panel.json` (Windows: `%USERPROFILE%\.claude\agent-panel.json`).
+- **Remove:** `/setup-factory panel` → Remove, or delete the `~/.claude/skills/agent-panel/` folder and the `alt+a` line in `~/.claude/keybindings.json`.
+- **Tested** only on Linux with Claude Code 2.1.358. Not tested on Windows.

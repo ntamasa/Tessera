@@ -4,7 +4,7 @@ description: Route the findings of the factory's reviewers back into the factory
 argument-hint: "[the findings inline, or a path to them]"
 ---
 
-**Input:** findings from REVIEW REPORTs (every finding blocks; each is `[rule]` or `[judgement]`) (format in `~/.claude/skills/reviewer/SKILL.md`), each with its reviewer, PR and story, all for stories of the **same spec**. A finding from `ci` is a failing CI check with its log: classify it like any other (usually F; S or a human when the failure isn't in the PR's code). On a feature's **final PR** (epic → develop) the stories are already Done: name the story whose code the finding is in, and to-tickets' done-work rule turns the fix into a new `Change:` story under the epic. If they belong to different specs, handle one spec at a time.
+**Input:** findings from REVIEW REPORTs (each is `[rule]` or `[judgement]`) (format in `~/.claude/skills/reviewer/SKILL.md`), each with its reviewer, PR and story, all for stories of the **same spec**. A finding from `ci` is a failing CI check with its log: classify it like any other (usually F; S or a human when the failure isn't in the PR's code). On a feature's **final PR** (epic → develop) the stories are already Done: name the story whose code the finding is in, and to-tickets' done-work rule turns the fix into a new `Change:` story under the epic. If they belong to different specs, handle one spec at a time. Each PR comes with `judgement: blocks`, or `recorded` when it already had its one judgement round (missing: `blocks`).
 
 **Output:** the design, spec and/or tickets changed so that every finding that isn't dismissed or kept has a subtask to fix it, and a result for `to-review`.
 
@@ -31,6 +31,8 @@ Evidence for every class: quote the source and the code. A `[rule]` finding, inc
 
 **J: decide it yourself**, from the codebase and the project's standards. It's a code-quality call, not a product decision. **Fix** when the change makes the code clearer, safer or easier to change and stays inside the spec and tickets. **Keep** when the code follows an existing pattern of the codebase, the change costs more than it gains, or it would go against the spec, the tickets or a documented standard. Either way, write the reason in one sentence. A judgement finding that would change behavior, data, an API or anything the user sees isn't J: classify it S or D (the user decides through grilling).
 
+**One judgement round per PR:** decide J last. If a PR is `judgement: recorded` and none of its findings is F, S or D, no fix round runs for it: **keep** every J, with the reason "this PR already had its judgement round". If one of them is F, S or D, that round runs anyway, so decide each J as above.
+
 **When the evidence doesn't settle it,** pick the class that goes back further: D or S over F.
 
 **X only on clear evidence:** quote the source that shows the reviewer is wrong. **Disputes and repeats**, checked against the PR's review threads (`node ~/.claude/skills/to-review/scripts/pr-threads.mjs list <n>`: the replies with a `decision=` marker; on a final PR, also its epic's story PRs):
@@ -38,7 +40,7 @@ Evidence for every class: quote the source and the code. A `[rule]` finding, inc
 - **Repeat:** a finding that matches a decided one (the same code and the same issue, whatever its title) without a proper dispute, or any finding against a `final` decision: drop it, citing that decision. Nothing new is recorded.
 
 **The human's comments** (reviewer `human`: what the user wrote on the PR, inline or not) are the user's own word, not a reviewer's:
-- Never a kept J, never a repeat, never `final`. A human reply that disagrees with a decision is decided again, and is never X again.
+- Never J (a change they ask for is F, S or D), never a repeat, never `final`. A human reply that disagrees with a decision is decided again, and is never X again.
 - For S or D, the comment is the user's decision: pass it to to-spec or to-design quoted, as decided, so they don't ask it again. Ask only what it leaves open.
 - X only when the code already does what it asks (say where) or it asks for no change (a question: answer it in the reason). The reason is the reply the user reads on the PR.
 
