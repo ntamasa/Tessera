@@ -310,7 +310,7 @@ Jira is only accessed through `skills/jira/scripts/jira.mjs` (never MCP). Config
 
 | Agent | Model | Job |
 |---|---|---|
-| factory | your session's model | The conductor. Start a session with `claude --agent factory`: runs the plan phase, then the build, and shows only status lines. Its rules are its system prompt, so a long session never loses them. |
+| factory | Sonnet 5.6 low | The conductor. Start a session with `claude --agent factory`: runs the plan phase, then the build, and shows only status lines. Its rules are its system prompt, so a long session never loses them. |
 | spec-writer | Opus 5.5 high | Writes or revises the spec and business rules for `to-spec`, grilling you through the relay. |
 | ticket-writer | Opus 5.5 high | Breaks the spec into epic, stories and subtasks and publishes them for `to-tickets`. |
 | installer | Haiku 5.5 | Installs or upgrades a tool a step needs (Node.js, Playwright, `designmd`…) and answers in one line, so installs stay out of your session. |
